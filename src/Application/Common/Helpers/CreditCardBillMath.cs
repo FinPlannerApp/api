@@ -1,6 +1,7 @@
 using Application.Contracts;
 using Domain.Entities;
 using Microsoft.EntityFrameworkCore;
+using System.Linq.Expressions;
 
 namespace Application.Common.Helpers;
 
@@ -13,6 +14,12 @@ namespace Application.Common.Helpers;
 /// </summary>
 public static class CreditCardBillMath
 {
+    public static readonly Expression<Func<CreditCardPayment, decimal?>> StatementAmountApplied =
+        payment => payment.Amount
+            + (payment.CashbackType == CashbackType.StatementCredit ? payment.CashbackAmount ?? 0m : 0m);
+
+    public static readonly Func<CreditCardPayment, decimal?> GetStatementAmountApplied = StatementAmountApplied.Compile();
+
     public static async Task<decimal> RemainingAsync(
         IApplicationDbContext context, CreditCardBill bill, CancellationToken ct = default)
     {
@@ -25,7 +32,7 @@ public static class CreditCardBillMath
                         (p.CreditCardBillId == bill.Id ||
                          (p.CreditCardBillId == null && p.Date >= bill.StatementDate &&
                           (next == null || p.Date < next))))
-            .SumAsync(p => (decimal?)p.Amount, ct) ?? 0m;
+            .SumAsync(StatementAmountApplied, ct) ?? 0m;
 
         return Math.Max(0m, bill.BillAmount - paid);
     }
@@ -43,7 +50,6 @@ public static class CreditCardBillMath
         if (bills.Count == 0) return;
         var payments = await context.CreditCardPayments.AsNoTracking()
             .Where(p => p.CreditCardAccountId == accountId && !p.IsDeleted)
-            .Select(p => new { p.Amount, p.Date, p.CreditCardBillId })
             .ToListAsync(ct);
 
         for (var i = 0; i < bills.Count; i++)
@@ -53,7 +59,7 @@ public static class CreditCardBillMath
             var paid = payments
                 .Where(p => p.CreditCardBillId == b.Id ||
                             (p.CreditCardBillId == null && p.Date >= b.StatementDate && (next == null || p.Date < next)))
-                .Sum(p => p.Amount);
+                .Sum(GetStatementAmountApplied) ?? 0m;
             b.PaidAmount = paid;
             b.RemainingAmount = b.IsPaid ? 0m : Math.Max(0m, b.BillAmount - paid);
         }

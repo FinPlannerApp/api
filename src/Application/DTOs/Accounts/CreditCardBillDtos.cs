@@ -89,6 +89,12 @@ public class CardStatementHistoryDto
 
 public class CardHistoryDto
 {
+    public int StatementCount { get; set; }
+    public int StatementPage { get; set; }
+    public int StatementPageSize { get; set; }
+    public int UnlinkedPaymentCount { get; set; }
+    public int PaymentPage { get; set; }
+    public int PaymentPageSize { get; set; }
     public List<CardStatementHistoryDto> Statements { get; set; } = new();
     /// <summary>Payments made without choosing a statement.</summary>
     public List<CardPaymentHistoryDto> UnlinkedPayments { get; set; } = new();

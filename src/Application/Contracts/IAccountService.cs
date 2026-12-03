@@ -23,13 +23,15 @@ public interface IAccountService
     Task<Result<CreditCardBreakdownDto>> GetCreditCardBreakdownAsync(string userId, int accountId);
     Task<Result<List<OutstandingBillDto>>> GetOutstandingBillsAsync(string userId, int accountId);
     Task<Result<bool>> MarkCreditCardBillPaidAsync(string userId, int billId);
-    Task<Result<CardHistoryDto>> GetCreditCardHistoryAsync(string userId, int accountId);
+    Task<Result<CardHistoryDto>> GetCreditCardHistoryAsync(string userId, int accountId, int statementPage = 1, int paymentPage = 1);
     Task<Result<AccountDto>> AdjustBalanceAsync(string userId, AdjustBalanceDto dto);
     Task<Result<CreditCardBillResultDto>> RecordCreditCardBillAsync(string userId, RecordCreditCardBillDto dto);
     Task<Result<CreditCardPaymentBatchResultDto>> MakeCreditCardPaymentBatchAsync(string userId, MakeCreditCardPaymentBatchDto dto);
     Task<Result<CashbackInsightsDto>> GetCashbackInsightsAsync(string userId, int? accountId = null, int? month = null, int? year = null);
     Task<Result<List<AccountPaymentSuggestionDto>>> GetPaymentSuggestionsAsync(string userId, int creditCardAccountId, decimal amount);
     Task<Result<List<string>>> GetKnownPaymentAppNamesAsync(string userId);
-    Task<Result<List<PaymentAppWalletDto>>> GetPaymentAppWalletsAsync(string userId);
+    Task<Result<List<PaymentAppWalletDto>>> GetPaymentAppWalletsAsync(string userId, bool includeRecent = true);
+    Task<Result<PaginatedResult<PaymentAppWalletLedgerEntryDto>>> GetPaymentAppWalletHistoryAsync(string userId, string app, int page);
+    Task<Result<decimal>> AdjustPaymentAppWalletAsync(string userId, AdjustPaymentAppWalletDto dto);
     Task<Result<int>> BackfillOpeningBalancesAsync(string userId);
 }

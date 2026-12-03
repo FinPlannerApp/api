@@ -224,6 +224,8 @@ public partial class AccountService : IAccountService
                 _context.CreditCardDetails.Add(account.CreditCardDetails);
             }
             account.CreditCardDetails.CreditLimit = dto.CreditCardDetails.CreditLimit;
+            account.CreditCardDetails.CardNetwork = dto.CreditCardDetails.CardNetwork?.Trim();
+            account.CreditCardDetails.CardTier = dto.CreditCardDetails.CardTier?.Trim();
             account.CreditCardDetails.MinimumDueAmount = dto.CreditCardDetails.MinimumDueAmount;
             account.CreditCardDetails.DueDate = dto.CreditCardDetails.DueDate;
             account.CreditCardDetails.StatementClosingDate = dto.CreditCardDetails.StatementClosingDate;
@@ -509,6 +511,8 @@ public partial class AccountService : IAccountService
             CreditCardDetails = a.CreditCardDetails is null ? null : new CreditCardDetailsDto
             {
                 CreditLimit = a.CreditCardDetails.CreditLimit,
+                CardNetwork = a.CreditCardDetails.CardNetwork,
+                CardTier = a.CreditCardDetails.CardTier,
                 MinimumDueAmount = a.CreditCardDetails.MinimumDueAmount,
                 DueDate = a.CreditCardDetails.DueDate,
                 StatementClosingDate = a.CreditCardDetails.StatementClosingDate,

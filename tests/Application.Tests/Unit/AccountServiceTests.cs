@@ -2,6 +2,8 @@ using System;
 using System.Linq;
 using System.Threading.Tasks;
 using Application.Tests.Fixtures;
+using Application.DTOs.Accounts;
+using Application.Services;
 using Domain.Entities;
 using FluentAssertions;
 using Xunit;
@@ -10,6 +12,35 @@ namespace Application.Tests.Unit;
 
 public class AccountServiceTests
 {
+    [Fact]
+    public async Task WalletCorrection_AppendsHistoryAndRejectsAnOutdatedBalance()
+    {
+        using var context = TestDbContextFactory.Create();
+        for (var i = 0; i < 21; i++)
+        {
+            context.PaymentAppWalletLedgerEntries.Add(new PaymentAppWalletLedgerEntry
+            {
+                UserId = "user-1", PaymentAppName = "Test app", Date = DateTime.UtcNow.AddDays(-i - 1),
+                Amount = 10m, Type = PaymentAppWalletEntryType.Earned
+            });
+        }
+        await context.SaveChangesAsync();
+        var service = new AccountService(context, null!, null!);
+
+        var saved = await service.AdjustPaymentAppWalletAsync("user-1", new("Test app", 125m, 210m));
+        saved.Value.Should().Be(125m);
+        (await service.AdjustPaymentAppWalletAsync("user-1", new("Test app", 100m, 210m))).IsFailure.Should().BeTrue();
+        (await service.AdjustPaymentAppWalletAsync("other-user", new("Test app", 100m, 125m))).IsFailure.Should().BeTrue();
+
+        var history = (await service.GetPaymentAppWalletHistoryAsync("user-1", "Test app", 1)).Value;
+        history.TotalRecords.Should().Be(22);
+        history.Data.Should().HaveCount(20);
+        history.Data[0].Amount.Should().Be(85m);
+        history.Data[0].Type.Should().Be("Applied");
+        (await service.GetPaymentAppWalletHistoryAsync("user-1", "Test app", 2)).Value.Data.Should().HaveCount(2);
+        (await service.GetPaymentAppWalletsAsync("user-1", includeRecent: false)).Value.Single().CurrentBalance.Should().Be(125m);
+    }
+
     [Fact]
     public async Task AddAccount_PersistsAccountToDatabase()
     {

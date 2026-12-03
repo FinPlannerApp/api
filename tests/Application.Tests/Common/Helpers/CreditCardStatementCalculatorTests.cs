@@ -29,6 +29,44 @@ public class CreditCardStatementCalculatorTests
     }
 
     [Fact]
+    public async Task StatementBalance_UsesStatementCreditsAndExcludesCashbackPaidElsewhere()
+    {
+        await using var context = NewContext();
+        var bill = new CreditCardBill
+        {
+            UserId = "user-1",
+            AccountId = 1,
+            StatementDate = new DateTime(2026, 11, 12),
+            BillAmount = 1000m
+        };
+        context.CreditCardBills.Add(bill);
+        await context.SaveChangesAsync();
+
+        context.CreditCardPayments.AddRange(
+            new CreditCardPayment
+            {
+                UserId = bill.UserId, CreditCardAccountId = bill.AccountId, CreditCardBillId = bill.Id,
+                Amount = 400m, CashbackAmount = 50m, CashbackType = CashbackType.StatementCredit
+            },
+            new CreditCardPayment
+            {
+                UserId = bill.UserId, CreditCardAccountId = bill.AccountId, CreditCardBillId = bill.Id,
+                Amount = 200m, CashbackAmount = 20m, CashbackType = CashbackType.Direct
+            },
+            new CreditCardPayment
+            {
+                UserId = bill.UserId, CreditCardAccountId = bill.AccountId, CreditCardBillId = bill.Id,
+                Amount = 100m, CashbackAmount = 10m, CashbackType = CashbackType.StatementCredit, IsDeleted = true
+            });
+        await context.SaveChangesAsync();
+
+        (await CreditCardBillMath.RemainingAsync(context, bill)).Should().Be(350m);
+        await CreditCardBillMath.RecomputeStoredAsync(context, bill.AccountId);
+        bill.PaidAmount.Should().Be(650m);
+        bill.RemainingAmount.Should().Be(350m);
+    }
+
+    [Fact]
     public async Task NoStatementClosingDateSet_TreatsEntireBalanceAsUnbilled()
     {
         await using var context = NewContext();

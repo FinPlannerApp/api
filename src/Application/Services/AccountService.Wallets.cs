@@ -104,30 +104,81 @@ public partial class AccountService
         return Result.Success(names);
     }
 
-    public async Task<Result<List<PaymentAppWalletDto>>> GetPaymentAppWalletsAsync(string userId)
+    public async Task<Result<List<PaymentAppWalletDto>>> GetPaymentAppWalletsAsync(string userId, bool includeRecent = true)
     {
-        var entries = await _context.PaymentAppWalletLedgerEntries
-            .Where(e => e.UserId == userId)
-            .OrderByDescending(e => e.Date)
-            .ToListAsync();
-
-        var result = entries
+        var wallets = await _context.PaymentAppWalletLedgerEntries
+            .Where(e => e.UserId == userId && !e.IsDeleted)
             .GroupBy(e => e.PaymentAppName)
             .Select(g => new PaymentAppWalletDto
             {
                 PaymentAppName = g.Key,
-                CurrentBalance = g.Sum(e => e.Type == PaymentAppWalletEntryType.Earned ? e.Amount : -e.Amount),
-                RecentEntries = g.Take(20).Select(e => new PaymentAppWalletLedgerEntryDto
-                {
-                    Amount = e.Amount,
-                    Type = e.Type.ToString(),
-                    Date = e.Date,
-                    CreditCardPaymentId = e.CreditCardPaymentId
-                }).ToList()
+                CurrentBalance = g.Sum(e => e.Type == PaymentAppWalletEntryType.Earned ? e.Amount : -e.Amount)
             })
             .OrderByDescending(w => w.CurrentBalance)
-            .ToList();
+            .ThenBy(w => w.PaymentAppName)
+            .ToListAsync();
 
-        return Result.Success(result);
+        if (includeRecent)
+        {
+            foreach (var wallet in wallets)
+                wallet.RecentEntries = (await GetPaymentAppWalletHistoryAsync(userId, wallet.PaymentAppName, 1)).Value.Data;
+        }
+        return Result.Success(wallets);
+    }
+
+    private IQueryable<PaymentAppWalletLedgerEntry> WalletEntries(string userId, string app) =>
+        _context.PaymentAppWalletLedgerEntries.Where(e => e.UserId == userId && !e.IsDeleted && e.PaymentAppName == app);
+
+    public async Task<Result<PaginatedResult<PaymentAppWalletLedgerEntryDto>>> GetPaymentAppWalletHistoryAsync(
+        string userId, string app, int page)
+    {
+        const int size = 20;
+        var query = WalletEntries(userId, app).AsNoTracking();
+        var count = await query.CountAsync();
+        page = Math.Clamp(page, 1, Math.Max(1, (int)Math.Ceiling(count / (double)size)));
+        var entries = await query.OrderByDescending(e => e.Date).ThenByDescending(e => e.Id)
+            .Skip((page - 1) * size).Take(size).ToListAsync();
+        return Result.Success(new PaginatedResult<PaymentAppWalletLedgerEntryDto>(
+            entries.Select(e => new PaymentAppWalletLedgerEntryDto
+            {
+                Id = e.Id, Amount = e.Amount, Date = e.Date,
+                Type = e.Type.ToString(), CreditCardPaymentId = e.CreditCardPaymentId
+            }).ToList(), count, page, size));
+    }
+
+    public async Task<Result<decimal>> AdjustPaymentAppWalletAsync(string userId, AdjustPaymentAppWalletDto dto)
+    {
+        var app = dto.PaymentAppName?.Trim();
+        if (string.IsNullOrEmpty(app) || dto.Balance < 0 || dto.Balance > 9999999999999999.99m
+            || decimal.Round(dto.Balance, 2) != dto.Balance)
+            return Result.Failure<decimal>(new Error("Wallet.InvalidBalance", "Enter a valid non-negative balance with up to two decimal places."));
+
+        var db = (DbContext)_context;
+        var isPostgres = db.Database.ProviderName?.Contains("Npgsql") == true;
+        await using var transaction = isPostgres ? await db.Database.BeginTransactionAsync() : null;
+        if (isPostgres)
+            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtext({"cc-payment:" + userId}))");
+
+        var entries = WalletEntries(userId, app);
+        if (!await entries.AnyAsync())
+            return Result.Failure<decimal>(new Error("Wallet.NotFound", "This wallet no longer exists."));
+
+        var current = await entries.SumAsync(e => e.Type == PaymentAppWalletEntryType.Earned ? e.Amount : -e.Amount);
+        if (current != dto.ExpectedBalance)
+            return Result.Failure<decimal>(new Error("Wallet.BalanceChanged", "The wallet balance changed. Reload it and try again."));
+
+        var difference = dto.Balance - current;
+        if (difference != 0)
+        {
+            _context.PaymentAppWalletLedgerEntries.Add(new PaymentAppWalletLedgerEntry
+            {
+                UserId = userId, PaymentAppName = app, Date = DateTime.UtcNow,
+                Amount = Math.Abs(difference),
+                Type = difference > 0 ? PaymentAppWalletEntryType.Earned : PaymentAppWalletEntryType.Applied
+            });
+            await _context.SaveChangesAsync();
+        }
+        if (transaction != null) await transaction.CommitAsync();
+        return Result.Success(dto.Balance);
     }
 }

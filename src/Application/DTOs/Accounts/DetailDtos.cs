@@ -4,6 +4,10 @@ namespace Application.DTOs.Accounts;
 
 public class CreditCardDetailsDto
 {
+    [System.ComponentModel.DataAnnotations.StringLength(32)]
+    public string? CardNetwork { get; set; }
+    [System.ComponentModel.DataAnnotations.StringLength(64)]
+    public string? CardTier { get; set; }
     public decimal? CreditLimit { get; set; }
     public decimal? MinimumDueAmount { get; set; }
     public DateTime? DueDate { get; set; }
@@ -14,6 +18,7 @@ public class CreditCardDetailsDto
     // Bill Cycle & Settlement Status
     public decimal? LatestBillAmount { get; set; }
     public bool LatestBillIsPaid { get; set; }
+    public bool HasOlderUnpaidBills { get; set; }
     public decimal? RemainingBillAmount { get; set; }
     public decimal? TotalPaidForCycle { get; set; }
     public bool IsPaid { get; set; }

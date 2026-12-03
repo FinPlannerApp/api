@@ -12,6 +12,8 @@ public class PaymentAppWalletLedgerEntryDto
     public decimal Amount { get; set; }
     public string Type { get; set; } = string.Empty; // "Earned" or "Applied"
     public DateTime Date { get; set; }
-    public int CreditCardPaymentId { get; set; }
+    public int Id { get; set; }
+    public int? CreditCardPaymentId { get; set; }
 }
 
+public sealed record AdjustPaymentAppWalletDto(string PaymentAppName, decimal Balance, decimal ExpectedBalance);

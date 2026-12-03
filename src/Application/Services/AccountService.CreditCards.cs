@@ -35,9 +35,9 @@ public partial class AccountService
         if (latestBill != null)
         {
             totalPaidForCycle = await _context.CreditCardPayments
-                .Where(p => p.CreditCardAccountId == accountId &&
+                .Where(p => p.CreditCardAccountId == accountId && !p.IsDeleted &&
                             (p.CreditCardBillId == latestBill.Id || (p.CreditCardBillId == null && p.Date >= latestBill.StatementDate)))
-                .SumAsync(p => (decimal?)p.Amount) ?? 0;
+                .SumAsync(CreditCardBillMath.StatementAmountApplied) ?? 0;
         }
 
         var minDue = latestBill?.MinimumDue ?? account.CreditCardDetails.MinimumDueAmount;
@@ -88,7 +88,7 @@ public partial class AccountService
             var paid = await _context.CreditCardPayments
                 .Where(p => p.CreditCardAccountId == accountId && !p.IsDeleted &&
                             (p.CreditCardBillId == b.Id || (p.CreditCardBillId == null && p.Date >= b.StatementDate && (bNextStmt == null || p.Date < bNextStmt))))
-                .SumAsync(p => (decimal?)p.Amount) ?? 0;
+                .SumAsync(CreditCardBillMath.StatementAmountApplied) ?? 0;
 
             if (paid < b.BillAmount)
             {
@@ -108,20 +108,30 @@ public partial class AccountService
         return Result.Success(result);
     }
 
-    public async Task<Result<CardHistoryDto>> GetCreditCardHistoryAsync(string userId, int accountId)
+    public async Task<Result<CardHistoryDto>> GetCreditCardHistoryAsync(string userId, int accountId, int statementPage = 1, int paymentPage = 1)
     {
         var account = await _context.Accounts.AsNoTracking().FirstOrDefaultAsync(a => a.Id == accountId);
         if (account == null || account.UserId != userId)
             return Result.Failure<CardHistoryDto>(new Error("Account.NotFound", "Account not found."));
 
-        var bills = await _context.CreditCardBills.AsNoTracking()
-            .Where(b => b.AccountId == accountId)
-            .OrderByDescending(b => b.StatementDate)
-            .ToListAsync();
-        var payments = await _context.CreditCardPayments.AsNoTracking()
-            .Where(p => p.CreditCardAccountId == accountId)
-            .OrderByDescending(p => p.Date)
-            .ToListAsync();
+        const int statementPageSize = 6;
+        const int paymentPageSize = 20;
+        var billQuery = _context.CreditCardBills.AsNoTracking()
+            .Where(b => b.AccountId == accountId && b.UserId == userId && !b.IsDeleted);
+        var paymentQuery = _context.CreditCardPayments.AsNoTracking()
+            .Where(p => p.CreditCardAccountId == accountId && p.UserId == userId && !p.IsDeleted);
+        var unlinkedQuery = paymentQuery.Where(p => p.CreditCardBillId == null);
+        var statementCount = await billQuery.CountAsync();
+        var unlinkedCount = await unlinkedQuery.CountAsync();
+        statementPage = Math.Clamp(statementPage, 1, Math.Max(1, (int)Math.Ceiling(statementCount / (double)statementPageSize)));
+        paymentPage = Math.Clamp(paymentPage, 1, Math.Max(1, (int)Math.Ceiling(unlinkedCount / (double)paymentPageSize)));
+        var bills = await billQuery.OrderByDescending(b => b.StatementDate).ThenByDescending(b => b.Id)
+            .Skip((statementPage - 1) * statementPageSize).Take(statementPageSize).ToListAsync();
+        var billIds = bills.Select(b => b.Id).ToArray();
+        var payments = await paymentQuery.Where(p => p.CreditCardBillId.HasValue && billIds.Contains(p.CreditCardBillId.Value))
+            .OrderByDescending(p => p.Date).ThenByDescending(p => p.Id).ToListAsync();
+        payments.AddRange(await unlinkedQuery.OrderByDescending(p => p.Date).ThenByDescending(p => p.Id)
+            .Skip((paymentPage - 1) * paymentPageSize).Take(paymentPageSize).ToListAsync());
 
         var paymentIds = payments.Select(p => p.Id).ToList();
         var accountIds = payments.Select(p => p.PayingAccountId)
@@ -131,7 +141,7 @@ public partial class AccountService
             .Where(a => accountIds.Contains(a.Id))
             .ToDictionaryAsync(a => a.Id, a => a.Name);
         var ledger = await _context.PaymentAppWalletLedgerEntries.AsNoTracking()
-            .Where(e => paymentIds.Contains(e.CreditCardPaymentId))
+            .Where(e => e.UserId == userId && !e.IsDeleted && e.CreditCardPaymentId.HasValue && paymentIds.Contains(e.CreditCardPaymentId.Value))
             .ToListAsync();
 
         CardPaymentHistoryDto Map(CreditCardPayment p) => new()
@@ -151,10 +161,16 @@ public partial class AccountService
             WalletEarned = ledger.Where(e => e.CreditCardPaymentId == p.Id && e.Type == PaymentAppWalletEntryType.Earned).Sum(e => e.Amount)
         };
 
-        var dto = new CardHistoryDto();
+        var dto = new CardHistoryDto
+        {
+            StatementCount = statementCount, StatementPage = statementPage, StatementPageSize = statementPageSize,
+            UnlinkedPaymentCount = unlinkedCount, PaymentPage = paymentPage, PaymentPageSize = paymentPageSize
+        };
         foreach (var b in bills)
         {
-            var linked = payments.Where(p => p.CreditCardBillId == b.Id).Select(Map).ToList();
+            var statementPayments = payments.Where(p => p.CreditCardBillId == b.Id).ToList();
+            var applied = statementPayments.Sum(CreditCardBillMath.GetStatementAmountApplied) ?? 0m;
+            var linked = statementPayments.Select(Map).ToList();
             var paid = linked.Sum(p => p.Amount);
             dto.Statements.Add(new CardStatementHistoryDto
             {
@@ -166,9 +182,9 @@ public partial class AccountService
                 InterestAndFees = b.InterestAndFees,
                 OtherCharges = b.OtherCharges,
                 Paid = paid,
-                Remaining = Math.Max(0, b.BillAmount - paid),
+                Remaining = Math.Max(0, b.BillAmount - applied),
                 CashbackTotal = linked.Sum(p => p.CashbackAmount ?? 0),
-                Status = paid >= b.BillAmount ? "Paid" : paid > 0 ? "Partly paid" : "Unpaid",
+                Status = applied >= b.BillAmount ? "Paid" : applied > 0 ? "Partly paid" : "Unpaid",
                 Payments = linked
             });
         }
@@ -331,6 +347,9 @@ public partial class AccountService
         {
             targetBill = await _context.CreditCardBills
                 .FirstOrDefaultAsync(b => b.Id == dto.CreditCardBillId.Value && b.AccountId == dto.CreditCardAccountId && b.UserId == userId);
+            if (targetBill == null)
+                return Result.Failure<CreditCardPaymentBatchResultDto>(new Error(
+                    "CreditCardPayment.BillNotFound", "The selected statement is no longer available."));
         }
 
         if (targetBill == null)
@@ -348,7 +367,7 @@ public partial class AccountService
                 var paid = await _context.CreditCardPayments
                     .Where(p => p.CreditCardAccountId == dto.CreditCardAccountId && !p.IsDeleted &&
                                 (p.CreditCardBillId == b.Id || (p.CreditCardBillId == null && p.Date >= b.StatementDate && (bNextStmt == null || p.Date < bNextStmt))))
-                    .SumAsync(p => (decimal?)p.Amount) ?? 0;
+                    .SumAsync(CreditCardBillMath.StatementAmountApplied) ?? 0;
 
                 if (paid < b.BillAmount)
                 {
@@ -370,21 +389,14 @@ public partial class AccountService
             var paidForBill = await _context.CreditCardPayments
                 .Where(p => p.CreditCardAccountId == dto.CreditCardAccountId && !p.IsDeleted &&
                             (p.CreditCardBillId == targetBill.Id || (p.CreditCardBillId == null && p.Date >= targetBill.StatementDate && (targetBillNextStmt == null || p.Date < targetBillNextStmt))))
-                .SumAsync(p => (decimal?)p.Amount) ?? 0;
+                .SumAsync(CreditCardBillMath.StatementAmountApplied) ?? 0;
 
             remainingBillPayable = Math.Max(0, targetBill.BillAmount - paidForBill);
         }
 
-        decimal maxPayable = Math.Max(Math.Abs(ccAccount.Balance), computedBreakdown.TotalOutstanding);
-        if (remainingBillPayable > 0)
-        {
-            maxPayable = Math.Max(maxPayable, remainingBillPayable);
-        }
-
-        if (maxPayable == 0 && ccAccount.CreditCardDetails?.CreditLimit.HasValue == true && ccAccount.Balance < 0)
-        {
-            maxPayable = Math.Abs(ccAccount.Balance);
-        }
+        var maxPayable = dto.CreditCardBillId.HasValue
+            ? remainingBillPayable
+            : Math.Max(Math.Max(0, -ccAccount.Balance), remainingBillPayable);
 
         if (maxPayable <= 0)
         {
@@ -506,7 +518,7 @@ public partial class AccountService
                         "The applied wallet amount can't be more than the payment itself."));
 
                 var availableBalance = await _context.PaymentAppWalletLedgerEntries
-                    .Where(e => e.UserId == userId && e.PaymentAppName == payment.PaymentAppName)
+                    .Where(e => e.UserId == userId && !e.IsDeleted && e.PaymentAppName == payment.PaymentAppName)
                     .SumAsync(e => e.Type == PaymentAppWalletEntryType.Earned ? e.Amount : -e.Amount);
 
                 walletUsageThisBatch.TryGetValue(payment.PaymentAppName!, out var alreadyUsedInBatch);
@@ -743,29 +755,21 @@ public partial class AccountService
         _context.Accounts.Update(ccAccount);
 
         bool billMarkedPaid = false;
+        decimal remainingAfterPayment = Math.Max(0, -ccAccount.Balance);
         if (targetBill != null)
         {
             var targetBillNextStmt = await CreditCardBillMath.NextStatementAsync(_context, targetBill);
             var existingPaidForBill = await _context.CreditCardPayments
                 .Where(p => p.CreditCardAccountId == dto.CreditCardAccountId && !p.IsDeleted &&
                             (p.CreditCardBillId == targetBill.Id || (p.CreditCardBillId == null && p.Date >= targetBill.StatementDate && (targetBillNextStmt == null || p.Date < targetBillNextStmt))))
-                .SumAsync(p => (decimal?)p.Amount) ?? 0;
+                .SumAsync(CreditCardBillMath.StatementAmountApplied) ?? 0;
 
-            var newPaidForBill = dto.Payments
-                .Where(p => (p.CreditCardBillId ?? targetBill.Id) == targetBill.Id)
-                .Sum(p => p.Amount);
-
-            var totalPaidForThisBill = existingPaidForBill + newPaidForBill;
-
-            if (totalPaidForThisBill >= targetBill.BillAmount)
-            {
-                targetBill.IsPaid = true;
-                billMarkedPaid = true;
-            }
-            else
-            {
-                targetBill.IsPaid = false;
-            }
+            var newPaidForBill = linkTracking.Select(entry => entry.Payment)
+                .Where(p => p.CreditCardBillId == targetBill.Id)
+                .Sum(CreditCardBillMath.GetStatementAmountApplied) ?? 0m;
+            remainingAfterPayment = Math.Max(0, targetBill.BillAmount - existingPaidForBill - newPaidForBill);
+            billMarkedPaid = remainingAfterPayment == 0;
+            targetBill.IsPaid = billMarkedPaid;
             _context.CreditCardBills.Update(targetBill);
         }
 
@@ -802,7 +806,7 @@ public partial class AccountService
             TotalCashbackReceived = totalCashback,
             DirectCashbackReceived = directCashback,
             IndirectCashbackReceived = indirectCashback,
-            RemainingBalance = Math.Max(0, maxPayable - totalPaid),
+            RemainingBalance = remainingAfterPayment,
             BillMarkedPaid = billMarkedPaid
         });
     }
@@ -822,9 +826,7 @@ public partial class AccountService
             .OrderByDescending(b => b.StatementDate)
             .ToListAsync();
 
-        var latestBillByAccount = bills
-            .GroupBy(b => b.AccountId)
-            .ToDictionary(g => g.Key, g => g.First());
+        var billsByAccount = bills.ToLookup(b => b.AccountId);
 
         var payments = await _context.CreditCardPayments
             .Where(p => ccAccountIds.Contains(p.CreditCardAccountId) && !p.IsDeleted && p.UserId == userId)
@@ -835,21 +837,32 @@ public partial class AccountService
             acc.CreditCardDetails ??= new CreditCardDetailsDto();
             var details = acc.CreditCardDetails;
 
-            latestBillByAccount.TryGetValue(acc.Id, out var latestBill);
+            var cardBills = billsByAccount[acc.Id].ToArray();
+            var latestBill = cardBills.FirstOrDefault();
+            var cardPayments = payments.Where(p => p.CreditCardAccountId == acc.Id).ToArray();
 
             decimal totalPaidForCycle = 0;
             if (latestBill != null)
             {
-                totalPaidForCycle = payments
-                    .Where(p => p.CreditCardAccountId == acc.Id &&
-                                (p.CreditCardBillId == latestBill.Id || (p.CreditCardBillId == null && p.Date >= latestBill.StatementDate)))
-                    .Sum(p => p.Amount);
+                totalPaidForCycle = cardPayments
+                    .Where(p => p.CreditCardBillId == latestBill.Id || (p.CreditCardBillId == null && p.Date >= latestBill.StatementDate))
+                    .Sum(CreditCardBillMath.GetStatementAmountApplied) ?? 0m;
+            }
+
+            for (var i = 1; i < cardBills.Length; i++)
+            {
+                var bill = cardBills[i];
+                var nextStatement = cardBills[i - 1].StatementDate;
+                var applied = cardPayments.Where(p => p.CreditCardBillId == bill.Id ||
+                    (p.CreditCardBillId == null && p.Date >= bill.StatementDate && p.Date < nextStatement))
+                    .Sum(CreditCardBillMath.GetStatementAmountApplied) ?? 0m;
+                if (applied < bill.BillAmount) details.HasOlderUnpaidBills = true;
             }
 
             var billAmount = latestBill?.BillAmount;
             var remainingBillAmount = billAmount.HasValue
                 ? Math.Max(0, billAmount.Value - totalPaidForCycle)
-                : Math.Max(0, Math.Abs(acc.Balance) - totalPaidForCycle);
+                : Math.Max(0, -acc.Balance);
 
             var isBillFullyPaid = latestBill != null
                 ? ((billAmount.HasValue && billAmount.Value > 0) ? (totalPaidForCycle >= billAmount.Value) : (latestBill.IsPaid && remainingBillAmount <= 0))

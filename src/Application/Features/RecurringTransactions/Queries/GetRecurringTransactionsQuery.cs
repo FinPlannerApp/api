@@ -37,8 +37,9 @@ public class GetRecurringTransactionsQueryHandler : IRequestHandler<GetRecurring
         var totalRecords = await query.CountAsync(cancellationToken);
 
         // Sorting
-        query = request.QueryParams.SortBy?.ToLower() switch
+        var ordered = request.QueryParams.SortBy?.ToLower() switch
         {
+            "id" => request.QueryParams.SortOrder == "desc" ? query.OrderByDescending(rt => rt.Id) : query.OrderBy(rt => rt.Id),
             "description" => request.QueryParams.SortOrder == "desc" ? query.OrderByDescending(rt => rt.Description) : query.OrderBy(rt => rt.Description),
             "accountname" => request.QueryParams.SortOrder == "desc" ? query.OrderByDescending(rt => rt.Account.Name) : query.OrderBy(rt => rt.Account.Name),
             "amount" => request.QueryParams.SortOrder == "desc" ? query.OrderByDescending(rt => rt.Amount) : query.OrderBy(rt => rt.Amount),
@@ -50,7 +51,7 @@ public class GetRecurringTransactionsQueryHandler : IRequestHandler<GetRecurring
             _ => query.OrderByDescending(rt => rt.IsActive).ThenByDescending(rt => rt.NextProcessDate)
         };
 
-        var items = await query
+        var items = await ordered.ThenBy(rt => rt.Id)
             .Skip((request.QueryParams.PageNumber - 1) * request.QueryParams.PageSize)
             .Take(request.QueryParams.PageSize)
             .Select(rt => new RecurringTransactionDto

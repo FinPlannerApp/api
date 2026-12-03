@@ -8,6 +8,8 @@ namespace Domain.Entities;
 /// </summary>
 public class CreditCardDetails : BaseEntity
 {
+    public string? CardNetwork { get; set; }
+    public string? CardTier { get; set; }
     public int AccountId { get; set; }
     public Account Account { get; set; } = null!;
 

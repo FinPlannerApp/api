@@ -659,7 +659,7 @@ public class TransactionService : ITransactionService
             {
                 var remainingTotalPaid = await _context.CreditCardPayments
                     .Where(p => p.CreditCardBillId == billId && !deletingPaymentIds.Contains(p.Id))
-                    .SumAsync(p => (decimal?)p.Amount) ?? 0;
+                    .SumAsync(CreditCardBillMath.StatementAmountApplied) ?? 0;
 
                 bill.IsPaid = remainingTotalPaid >= bill.BillAmount;
                 _context.CreditCardBills.Update(bill);

@@ -7,8 +7,8 @@ public enum PaymentAppWalletEntryType
 }
 
 /// <summary>
-/// One event affecting a payment app's wallet balance — an earn or a
-/// use, always tied to the specific CreditCardPayment that caused it.
+/// One event affecting a payment app's wallet balance. Manual corrections
+/// have no payment link.
 /// The current balance for an app is never stored directly; it's
 /// always computed by summing these entries (Earned minus Applied),
 /// the same way CreditCardBill.PaidAmount is computed from real
@@ -25,8 +25,8 @@ public class PaymentAppWalletLedgerEntry : BaseEntity
 
     public PaymentAppWalletEntryType Type { get; set; }
 
-    public int CreditCardPaymentId { get; set; }
-    public CreditCardPayment CreditCardPayment { get; set; } = null!;
+    public int? CreditCardPaymentId { get; set; }
+    public CreditCardPayment? CreditCardPayment { get; set; }
 
     public DateTime Date { get; set; }
 }

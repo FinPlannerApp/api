@@ -133,8 +133,8 @@ public class AccountsController : BaseController
 
     /// <summary>Every statement (paid or not) with its payments, payment apps, cashback and wallet use.</summary>
     [HttpGet("{accountId}/credit-card-history")]
-    public async Task<IActionResult> GetCreditCardHistory(int accountId)
-        => HandleResult(await _accountService.GetCreditCardHistoryAsync(UserId, accountId));
+    public async Task<IActionResult> GetCreditCardHistory(int accountId, [FromQuery] int statementPage = 1, [FromQuery] int paymentPage = 1)
+        => HandleResult(await _accountService.GetCreditCardHistoryAsync(UserId, accountId, statementPage, paymentPage));
 
     [HttpGet("{accountId}/outstanding-bills")]
     public async Task<IActionResult> GetOutstandingBills(int accountId)
@@ -187,11 +187,19 @@ public class AccountsController : BaseController
     }
 
     [HttpGet("payment-app-wallets")]
-    public async Task<IActionResult> GetPaymentAppWallets()
+    public async Task<IActionResult> GetPaymentAppWallets([FromQuery] bool includeRecent = true)
     {
-        var result = await _accountService.GetPaymentAppWalletsAsync(UserId);
+        var result = await _accountService.GetPaymentAppWalletsAsync(UserId, includeRecent);
         return HandleResult(result);
     }
+
+    [HttpGet("payment-app-wallets/history")]
+    public async Task<IActionResult> GetPaymentAppWalletHistory([FromQuery] string app, [FromQuery] int page = 1)
+        => HandleResult(await _accountService.GetPaymentAppWalletHistoryAsync(UserId, app, page));
+
+    [HttpPost("payment-app-wallets/adjust")]
+    public async Task<IActionResult> AdjustPaymentAppWallet([FromBody] AdjustPaymentAppWalletDto dto)
+        => HandleResult(await _accountService.AdjustPaymentAppWalletAsync(UserId, dto));
 
     [HttpPost("backfill-opening-balances")]
     public async Task<IActionResult> BackfillOpeningBalances()

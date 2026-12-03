@@ -342,6 +342,8 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>, IApplica
         builder.Entity<CreditCardDetails>(e =>
         {
             e.ToTable("CreditCardDetails", "accounts");
+            e.Property(d => d.CardNetwork).HasMaxLength(32);
+            e.Property(d => d.CardTier).HasMaxLength(64);
             e.HasIndex(d => d.AccountId).IsUnique(); // enforces the 1:1 relationship
             e.HasOne(d => d.Account)
                 .WithOne(a => a.CreditCardDetails)
