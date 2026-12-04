@@ -60,6 +60,7 @@ public interface IApplicationDbContext
     DbSet<CreditCardPayment> CreditCardPayments { get; }
     DbSet<CreditCardRewardPoints> CreditCardRewardPoints { get; }
     DbSet<PaymentAppWalletLedgerEntry> PaymentAppWalletLedgerEntries { get; }
+    DbSet<CashbackWalletProfile> CashbackWalletProfiles { get; }
     DbSet<SplitGroup> SplitGroups { get; }
     DbSet<SplitGroupMember> SplitGroupMembers { get; }
     DbSet<SplitExpense> SplitExpenses { get; }

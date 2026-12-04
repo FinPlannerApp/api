@@ -12,9 +12,9 @@ INSERT INTO accounts."ReleaseNoteItems" ("ReleaseNoteId", "SortOrder", "Type", "
 SELECT r."Id", v.ord, v.kind, v.txt
 FROM accounts."ReleaseNotes" r,
      (VALUES
-        (1, 'added', 'Quick add now supports transfers between accounts, either via the Transfer button or by picking a transfer category'),
-        (2, 'added', 'Accounts sidebar category now includes dedicated Bank, Card, Loan, Wallet, and Investments views'),
-        (3, 'added', 'Cashback wallets appear under Accounts and Wallets as purpose-scoped accounts for credit card bills without affecting Net Worth or Spendable Cash'),
+        (1, 'new', 'Quick add now supports transfers between accounts, either via the Transfer button or by picking a transfer category'),
+        (2, 'new', 'Accounts sidebar category now includes dedicated Bank, Card, Loan, Wallet, and Investments views'),
+        (3, 'new', 'Cashback wallets appear under Accounts and Wallets as purpose-scoped accounts for credit card bills without affecting Net Worth or Spendable Cash'),
         (4, 'improved', 'Searchable filter bar added to all account, category, loan, card, and member dropdowns across the app'),
         (5, 'improved', 'Sidebar navigation reorganized into clearer, granular categories'),
         (6, 'fixed', 'Accounts cards now align cleanly to uniform row heights with single-line titles and pinned settings icons on mobile'),

@@ -8,6 +8,10 @@ public class CreditCardDetailsDto
     public string? CardNetwork { get; set; }
     [System.ComponentModel.DataAnnotations.StringLength(64)]
     public string? CardTier { get; set; }
+    [System.ComponentModel.DataAnnotations.StringLength(4)]
+    public string? Last4 { get; set; }
+    public int? ExpiryMonth { get; set; }
+    public int? ExpiryYear { get; set; }
     public decimal? CreditLimit { get; set; }
     public decimal? MinimumDueAmount { get; set; }
     public DateTime? DueDate { get; set; }

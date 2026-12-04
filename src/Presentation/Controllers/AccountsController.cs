@@ -201,6 +201,18 @@ public class AccountsController : BaseController
     public async Task<IActionResult> AdjustPaymentAppWallet([FromBody] AdjustPaymentAppWalletDto dto)
         => HandleResult(await _accountService.AdjustPaymentAppWalletAsync(UserId, dto));
 
+    [HttpPost("payment-app-wallets/upsert")]
+    public async Task<IActionResult> UpsertCashbackWalletProfile([FromBody] UpsertCashbackWalletProfileDto dto)
+        => HandleResult(await _accountService.UpsertCashbackWalletProfileAsync(UserId, dto));
+
+    [HttpPost("payment-app-wallets/transaction")]
+    public async Task<IActionResult> RecordWalletTransaction([FromBody] RecordWalletTransactionDto dto)
+        => HandleResult(await _accountService.RecordWalletTransactionAsync(UserId, dto));
+
+    [HttpPost("payment-app-wallets/recommend")]
+    public async Task<IActionResult> RecommendWallets([FromBody] WalletRecommendationRequestDto dto)
+        => HandleResult(await _accountService.RecommendWalletsAsync(UserId, dto));
+
     [HttpPost("backfill-opening-balances")]
     public async Task<IActionResult> BackfillOpeningBalances()
     {

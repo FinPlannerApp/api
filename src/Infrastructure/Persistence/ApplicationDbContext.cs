@@ -102,6 +102,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>, IApplica
     public DbSet<CreditCardPayment> CreditCardPayments => Set<CreditCardPayment>();
     public DbSet<CreditCardRewardPoints> CreditCardRewardPoints => Set<CreditCardRewardPoints>();
     public DbSet<PaymentAppWalletLedgerEntry> PaymentAppWalletLedgerEntries => Set<PaymentAppWalletLedgerEntry>();
+    public DbSet<CashbackWalletProfile> CashbackWalletProfiles => Set<CashbackWalletProfile>();
     public DbSet<SplitGroup> SplitGroups => Set<SplitGroup>();
     public DbSet<SplitGroupMember> SplitGroupMembers => Set<SplitGroupMember>();
     public DbSet<SplitExpense> SplitExpenses => Set<SplitExpense>();
@@ -962,12 +963,29 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>, IApplica
         builder.Entity<PaymentAppWalletLedgerEntry>(e =>
         {
             e.ToTable("PaymentAppWalletLedgerEntries", "accounts");
+            e.Property(w => w.Source).HasMaxLength(64);
+            e.Property(w => w.Notes).HasMaxLength(300);
             e.HasIndex(w => new { w.UserId, w.PaymentAppName });
             e.HasIndex(w => w.CreditCardPaymentId);
             e.HasOne(w => w.CreditCardPayment)
                 .WithMany()
                 .HasForeignKey(w => w.CreditCardPaymentId)
                 .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<CashbackWalletProfile>(e =>
+        {
+            e.ToTable("CashbackWalletProfiles", "accounts");
+            e.Property(p => p.PaymentAppName).HasMaxLength(100);
+            e.Property(p => p.PointsToRupeeRatio).HasColumnType("numeric(10,4)");
+            e.Property(p => p.MinBillAmount).HasColumnType("numeric(18,2)");
+            e.Property(p => p.MaxRedemptionAmount).HasColumnType("numeric(18,2)");
+            e.Property(p => p.MaxRedemptionPercent).HasColumnType("numeric(5,2)");
+            e.Property(p => p.ConvenienceFee).HasColumnType("numeric(18,2)");
+            e.Property(p => p.ExpectedNewCashbackPercent).HasColumnType("numeric(5,2)");
+            e.Property(p => p.EligibleCategories).HasMaxLength(300);
+            e.Property(p => p.Notes).HasMaxLength(500);
+            e.HasIndex(p => new { p.UserId, p.PaymentAppName }).IsUnique();
         });
 
         builder.Entity<BlogPost>(e =>

@@ -229,6 +229,10 @@ public partial class AccountService : IAccountService
             account.CreditCardDetails.CreditLimit = dto.CreditCardDetails.CreditLimit;
             account.CreditCardDetails.CardNetwork = dto.CreditCardDetails.CardNetwork?.Trim();
             account.CreditCardDetails.CardTier = dto.CreditCardDetails.CardTier?.Trim();
+            var ccDigits = new string((dto.CreditCardDetails.Last4 ?? "").Where(char.IsDigit).ToArray());
+            account.CreditCardDetails.Last4 = ccDigits.Length > 0 ? ccDigits[^Math.Min(4, ccDigits.Length)..] : null;
+            account.CreditCardDetails.ExpiryMonth = dto.CreditCardDetails.ExpiryMonth is >= 1 and <= 12 ? dto.CreditCardDetails.ExpiryMonth : null;
+            account.CreditCardDetails.ExpiryYear = dto.CreditCardDetails.ExpiryYear is >= 2000 and <= 2100 ? dto.CreditCardDetails.ExpiryYear : null;
             account.CreditCardDetails.MinimumDueAmount = dto.CreditCardDetails.MinimumDueAmount;
             account.CreditCardDetails.DueDate = dto.CreditCardDetails.DueDate;
             account.CreditCardDetails.StatementClosingDate = dto.CreditCardDetails.StatementClosingDate;
@@ -557,6 +561,9 @@ public partial class AccountService : IAccountService
                 CreditLimit = a.CreditCardDetails.CreditLimit,
                 CardNetwork = a.CreditCardDetails.CardNetwork,
                 CardTier = a.CreditCardDetails.CardTier,
+                Last4 = a.CreditCardDetails.Last4,
+                ExpiryMonth = a.CreditCardDetails.ExpiryMonth,
+                ExpiryYear = a.CreditCardDetails.ExpiryYear,
                 MinimumDueAmount = a.CreditCardDetails.MinimumDueAmount,
                 DueDate = a.CreditCardDetails.DueDate,
                 StatementClosingDate = a.CreditCardDetails.StatementClosingDate,

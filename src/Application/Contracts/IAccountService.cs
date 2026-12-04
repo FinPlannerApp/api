@@ -33,5 +33,8 @@ public interface IAccountService
     Task<Result<List<PaymentAppWalletDto>>> GetPaymentAppWalletsAsync(string userId, bool includeRecent = true);
     Task<Result<PaginatedResult<PaymentAppWalletLedgerEntryDto>>> GetPaymentAppWalletHistoryAsync(string userId, string app, int page);
     Task<Result<decimal>> AdjustPaymentAppWalletAsync(string userId, AdjustPaymentAppWalletDto dto);
+    Task<Result<PaymentAppWalletDto>> UpsertCashbackWalletProfileAsync(string userId, UpsertCashbackWalletProfileDto dto);
+    Task<Result<PaymentAppWalletLedgerEntryDto>> RecordWalletTransactionAsync(string userId, RecordWalletTransactionDto dto);
+    Task<Result<List<WalletRecommendationDto>>> RecommendWalletsAsync(string userId, WalletRecommendationRequestDto dto);
     Task<Result<int>> BackfillOpeningBalancesAsync(string userId);
 }
