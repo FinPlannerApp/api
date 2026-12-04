@@ -99,3 +99,9 @@ public class CardHistoryDto
     /// <summary>Payments made without choosing a statement.</summary>
     public List<CardPaymentHistoryDto> UnlinkedPayments { get; set; } = new();
 }
+
+public class StatementCycleDto
+{
+    public DateTime StatementDate { get; set; }
+    public decimal BillAmount { get; set; }
+}

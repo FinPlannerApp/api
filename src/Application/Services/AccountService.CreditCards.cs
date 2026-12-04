@@ -108,6 +108,27 @@ public partial class AccountService
         return Result.Success(result);
     }
 
+    public async Task<Result<List<StatementCycleDto>>> GetStatementCyclesAsync(string userId, int accountId)
+    {
+        var exists = await _context.Accounts.AsNoTracking()
+            .AnyAsync(a => a.Id == accountId && a.UserId == userId);
+        if (!exists)
+            return Result.Failure<List<StatementCycleDto>>(new Error("Account.NotFound", "Account not found."));
+
+        var cycles = await _context.CreditCardBills.AsNoTracking()
+            .Where(b => b.AccountId == accountId && b.UserId == userId && !b.IsDeleted)
+            .OrderByDescending(b => b.StatementDate)
+            .ThenByDescending(b => b.Id)
+            .Select(b => new StatementCycleDto
+            {
+                StatementDate = b.StatementDate,
+                BillAmount = b.BillAmount
+            })
+            .ToListAsync();
+
+        return Result.Success(cycles);
+    }
+
     public async Task<Result<CardHistoryDto>> GetCreditCardHistoryAsync(string userId, int accountId, int statementPage = 1, int paymentPage = 1)
     {
         var account = await _context.Accounts.AsNoTracking().FirstOrDefaultAsync(a => a.Id == accountId);

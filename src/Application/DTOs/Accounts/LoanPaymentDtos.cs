@@ -32,3 +32,23 @@ public class AdvanceLoanDueDateDto
 {
     public int Months { get; set; } = 1;
 }
+
+public class LoanPaymentHistoryItemDto
+{
+    public int Id { get; set; }
+    public DateTime Date { get; set; }
+    public string Description { get; set; } = string.Empty;
+    public decimal TotalAmount { get; set; }
+    public decimal PrincipalPortion { get; set; }
+    public decimal InterestPortion { get; set; }
+    public string? PayingAccountName { get; set; }
+    public string Source { get; set; } = string.Empty;
+}
+
+public class LoanHistoryDto
+{
+    public List<LoanPaymentHistoryItemDto> Items { get; set; } = new();
+    public int TotalCount { get; set; }
+    public int Page { get; set; }
+    public int PageSize { get; set; }
+}

@@ -124,12 +124,22 @@ public class AccountsController : BaseController
         return HandleResult(result);
     }
 
+    /// <summary>Past loan payments and linked recurring EMI deductions, paginated.</summary>
+    [HttpGet("{loanAccountId}/loan-history")]
+    public async Task<IActionResult> GetLoanHistory(int loanAccountId, [FromQuery] int page = 1, [FromQuery] int pageSize = 12)
+        => HandleResult(await _accountService.GetLoanHistoryAsync(UserId, loanAccountId, page, pageSize));
+
     [HttpGet("{accountId}/credit-card-breakdown")]
     public async Task<IActionResult> GetCreditCardBreakdown(int accountId)
     {
         var result = await _accountService.GetCreditCardBreakdownAsync(UserId, accountId);
         return HandleResult(result);
     }
+
+    /// <summary>Lightweight statement dates for the cycle picker without loading payment details.</summary>
+    [HttpGet("{accountId}/statement-cycles")]
+    public async Task<IActionResult> GetStatementCycles(int accountId)
+        => HandleResult(await _accountService.GetStatementCyclesAsync(UserId, accountId));
 
     /// <summary>Every statement (paid or not) with its payments, payment apps, cashback and wallet use.</summary>
     [HttpGet("{accountId}/credit-card-history")]

@@ -242,4 +242,131 @@ public partial class AccountService
             TotalInterestRemaining = schedule.Sum(s => s.InterestComponent)
         });
     }
+
+    public async Task<Result<LoanHistoryDto>> GetLoanHistoryAsync(string userId, int loanAccountId, int page = 1, int pageSize = 12)
+    {
+        var loanAccount = await _context.Accounts.AsNoTracking()
+            .Include(a => a.AccountCategory)
+            .FirstOrDefaultAsync(a => a.Id == loanAccountId);
+
+        if (loanAccount == null || loanAccount.UserId != userId)
+            return Result.Failure<LoanHistoryDto>(new Error("Account.NotFound", "Loan account not found."));
+
+        pageSize = Math.Clamp(pageSize, 1, 50);
+
+        var linkedRecurringIds = await _context.RecurringTransactions.AsNoTracking()
+            .Where(r => r.UserId == userId && !r.IsDeleted && r.LinkedLoanAccountId == loanAccountId)
+            .Select(r => r.Id)
+            .ToListAsync();
+
+        // Direct transactions on the loan account (e.g. LoanPrincipal income leg, manual entries)
+        var loanTxs = await _context.Transactions.AsNoTracking()
+            .Where(t => t.UserId == userId && !t.IsDeleted && t.AccountId == loanAccountId)
+            .ToListAsync();
+
+        // Any PaymentGroupId entries from MakeLoanPaymentAsync (includes paying-account interest leg)
+        var paymentGroupIds = loanTxs
+            .Where(t => t.PaymentGroupId.HasValue)
+            .Select(t => t.PaymentGroupId!.Value)
+            .Distinct()
+            .ToList();
+
+        var groupTxs = paymentGroupIds.Count > 0
+            ? await _context.Transactions.AsNoTracking()
+                .Where(t => t.UserId == userId && !t.IsDeleted && t.PaymentGroupId.HasValue && paymentGroupIds.Contains(t.PaymentGroupId.Value) && t.AccountId != loanAccountId)
+                .ToListAsync()
+            : new List<Transaction>();
+
+        // Bank-side recurring EMI deductions linked to this loan
+        var recurringTxs = linkedRecurringIds.Count > 0
+            ? await _context.Transactions.AsNoTracking()
+                .Where(t => t.UserId == userId && !t.IsDeleted && t.RecurringTransactionId.HasValue && linkedRecurringIds.Contains(t.RecurringTransactionId.Value) && t.AccountId != loanAccountId)
+                .ToListAsync()
+            : new List<Transaction>();
+
+        var payingAccountIds = groupTxs.Select(t => t.AccountId)
+            .Concat(recurringTxs.Select(t => t.AccountId))
+            .Distinct()
+            .ToList();
+
+        var accountNames = payingAccountIds.Count > 0
+            ? await _context.Accounts.AsNoTracking()
+                .Where(a => payingAccountIds.Contains(a.Id))
+                .ToDictionaryAsync(a => a.Id, a => a.Name)
+            : new Dictionary<int, string>();
+
+        var items = new List<LoanPaymentHistoryItemDto>();
+        var coveredTransferGroups = new HashSet<Guid>();
+
+        foreach (var g in loanTxs.Where(t => t.PaymentGroupId.HasValue).GroupBy(t => t.PaymentGroupId!.Value))
+        {
+            var principal = g.Sum(t => t.Amount);
+            var peers = groupTxs.Where(t => t.PaymentGroupId == g.Key).ToList();
+            var interest = peers.Where(t => t.Kind == TransactionKind.LoanInterest).Sum(t => t.Amount);
+            var payingTx = peers.FirstOrDefault();
+            foreach (var t in g.Concat(peers))
+            {
+                if (t.TransferGroupId.HasValue) coveredTransferGroups.Add(t.TransferGroupId.Value);
+            }
+            var first = g.First();
+            items.Add(new LoanPaymentHistoryItemDto
+            {
+                Id = first.Id,
+                Date = first.Date,
+                Description = first.Description,
+                TotalAmount = principal + interest,
+                PrincipalPortion = principal,
+                InterestPortion = interest,
+                PayingAccountName = payingTx != null ? accountNames.GetValueOrDefault(payingTx.AccountId) : null,
+                Source = "Loan Payment"
+            });
+        }
+
+        foreach (var t in loanTxs.Where(t => !t.PaymentGroupId.HasValue))
+        {
+            if (t.TransferGroupId.HasValue) coveredTransferGroups.Add(t.TransferGroupId.Value);
+            items.Add(new LoanPaymentHistoryItemDto
+            {
+                Id = t.Id,
+                Date = t.Date,
+                Description = t.Description,
+                TotalAmount = t.Amount,
+                PrincipalPortion = t.Type == TransactionType.Income ? t.Amount : 0m,
+                InterestPortion = 0m,
+                PayingAccountName = null,
+                Source = t.RecurringTransactionId.HasValue ? "Recurring EMI" : "Direct Entry"
+            });
+        }
+
+        var coveredPaymentGroups = paymentGroupIds.ToHashSet();
+        foreach (var t in recurringTxs)
+        {
+            if (t.PaymentGroupId.HasValue && coveredPaymentGroups.Contains(t.PaymentGroupId.Value)) continue;
+            if (t.TransferGroupId.HasValue && coveredTransferGroups.Contains(t.TransferGroupId.Value)) continue;
+            items.Add(new LoanPaymentHistoryItemDto
+            {
+                Id = t.Id,
+                Date = t.Date,
+                Description = t.Description,
+                TotalAmount = t.Amount,
+                PrincipalPortion = 0m,
+                InterestPortion = 0m,
+                PayingAccountName = accountNames.GetValueOrDefault(t.AccountId),
+                Source = "Recurring EMI"
+            });
+        }
+
+        var ordered = items.OrderByDescending(i => i.Date).ThenByDescending(i => i.Id).ToList();
+        var totalCount = ordered.Count;
+        var totalPages = Math.Max(1, (int)Math.Ceiling(totalCount / (double)pageSize));
+        page = Math.Clamp(page, 1, totalPages);
+
+        return Result.Success(new LoanHistoryDto
+        {
+            Items = ordered.Skip((page - 1) * pageSize).Take(pageSize).ToList(),
+            TotalCount = totalCount,
+            Page = page,
+            PageSize = pageSize
+        });
+    }
 }

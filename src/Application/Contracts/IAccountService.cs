@@ -20,9 +20,11 @@ public interface IAccountService
     Task<Result<bool>> PostInterestAsync(string userId, PostInterestDto dto);
     Task<Result<DateTime>> AdvanceLoanDueDateAsync(string userId, int loanAccountId, int months);
     Task<Result<AmortizationScheduleDto>> GetAmortizationScheduleAsync(string userId, int loanAccountId);
+    Task<Result<LoanHistoryDto>> GetLoanHistoryAsync(string userId, int loanAccountId, int page = 1, int pageSize = 12);
     Task<Result<CreditCardBreakdownDto>> GetCreditCardBreakdownAsync(string userId, int accountId);
     Task<Result<List<OutstandingBillDto>>> GetOutstandingBillsAsync(string userId, int accountId);
     Task<Result<bool>> MarkCreditCardBillPaidAsync(string userId, int billId);
+    Task<Result<List<StatementCycleDto>>> GetStatementCyclesAsync(string userId, int accountId);
     Task<Result<CardHistoryDto>> GetCreditCardHistoryAsync(string userId, int accountId, int statementPage = 1, int paymentPage = 1);
     Task<Result<AccountDto>> AdjustBalanceAsync(string userId, AdjustBalanceDto dto);
     Task<Result<CreditCardBillResultDto>> RecordCreditCardBillAsync(string userId, RecordCreditCardBillDto dto);
