@@ -48,6 +48,9 @@ public class LoanDetails : BaseEntity
     public int? TenureMonths { get; set; }
     public DateTime? NextEmiDueDate { get; set; }
     public DateTime? StartDate { get; set; }
+    public Domain.Enums.LoanInterestType InterestType { get; set; } = Domain.Enums.LoanInterestType.ReducingBalance;
+    public decimal? PrepaymentChargePercent { get; set; }
+    public decimal? ForeclosureChargePercent { get; set; }
 
     /// <summary>
     /// Which account you plan to pay this loan's EMI from — optional,
@@ -108,4 +111,18 @@ public class BankAccountDetails : BaseEntity
     public decimal? PeriodicChargeAmount { get; set; }
     public Domain.Enums.InterestFrequency? PeriodicChargeFrequency { get; set; }
     public DateTime? NextPeriodicChargeDate { get; set; }
+}
+
+/// <summary>Non-sensitive debit card metadata linked to a Bank account (many cards to one account).</summary>
+public class DebitCard : BaseEntity
+{
+    public int AccountId { get; set; }
+    public Account Account { get; set; } = null!;
+
+    public string? Label { get; set; }
+    public string? CardNetwork { get; set; }
+    public string? CardTier { get; set; }
+    public string? Last4 { get; set; }
+    public int? ExpiryMonth { get; set; }
+    public int? ExpiryYear { get; set; }
 }

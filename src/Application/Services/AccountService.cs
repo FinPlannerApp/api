@@ -29,6 +29,7 @@ public partial class AccountService : IAccountService
             .Include(a => a.CreditCardDetails)
             .Include(a => a.LoanDetails)
             .Include(a => a.BankAccountDetails)
+            .Include(a => a.DebitCards)
             .AsQueryable();
 
         if (!string.IsNullOrWhiteSpace(queryParams.GlobalSearch))
@@ -97,6 +98,7 @@ public partial class AccountService : IAccountService
             .Include(a => a.CreditCardDetails)
             .Include(a => a.LoanDetails)
             .Include(a => a.BankAccountDetails)
+            .Include(a => a.DebitCards)
             .OrderBy(a => a.Name)
             .ToListAsync();
 
@@ -132,6 +134,7 @@ public partial class AccountService : IAccountService
                 .Include(a => a.CreditCardDetails)
                 .Include(a => a.LoanDetails)
                 .Include(a => a.BankAccountDetails)
+                .Include(a => a.DebitCards)
                 .FirstOrDefaultAsync(a => a.Id == dto.Id);
 
             if (account == null || account.UserId != userId)
@@ -252,6 +255,9 @@ public partial class AccountService : IAccountService
             account.LoanDetails.NextEmiDueDate = dto.LoanDetails.NextEmiDueDate;
             account.LoanDetails.StartDate = dto.LoanDetails.StartDate;
             account.LoanDetails.DesignatedPayingAccountId = dto.LoanDetails.DesignatedPayingAccountId;
+            account.LoanDetails.InterestType = dto.LoanDetails.InterestType;
+            account.LoanDetails.PrepaymentChargePercent = dto.LoanDetails.PrepaymentChargePercent;
+            account.LoanDetails.ForeclosureChargePercent = dto.LoanDetails.ForeclosureChargePercent;
         }
         else if (account.LoanDetails != null)
         {
@@ -275,6 +281,44 @@ public partial class AccountService : IAccountService
         else if (account.BankAccountDetails != null)
         {
             _context.BankAccountDetails.Remove(account.BankAccountDetails);
+        }
+
+        // Debit Cards (many cards to one Bank account)
+        if (categoryType == AccountType.Bank && dto.DebitCards != null)
+        {
+            _context.DebitCards.RemoveRange(account.DebitCards);
+            account.DebitCards.Clear();
+            foreach (var cardDto in dto.DebitCards)
+            {
+                var network = string.IsNullOrWhiteSpace(cardDto.CardNetwork) ? null : cardDto.CardNetwork.Trim();
+                var tier = string.IsNullOrWhiteSpace(cardDto.CardTier) ? null : cardDto.CardTier.Trim();
+                var label = string.IsNullOrWhiteSpace(cardDto.Label) ? null : cardDto.Label.Trim();
+                var digits = new string((cardDto.Last4 ?? "").Where(char.IsDigit).ToArray());
+                var last4 = digits.Length > 0 ? digits[^Math.Min(4, digits.Length)..] : null;
+                var expMonth = cardDto.ExpiryMonth is >= 1 and <= 12 ? cardDto.ExpiryMonth : null;
+                var expYear = cardDto.ExpiryYear is >= 2000 and <= 2100 ? cardDto.ExpiryYear : null;
+
+                if (network == null && tier == null && label == null && last4 == null && expMonth == null && expYear == null)
+                    continue;
+
+                var entity = new DebitCard
+                {
+                    AccountId = account.Id,
+                    Label = label,
+                    CardNetwork = network,
+                    CardTier = tier,
+                    Last4 = last4,
+                    ExpiryMonth = expMonth,
+                    ExpiryYear = expYear
+                };
+                account.DebitCards.Add(entity);
+                _context.DebitCards.Add(entity);
+            }
+        }
+        else if (categoryType != AccountType.Bank && account.DebitCards.Count > 0)
+        {
+            _context.DebitCards.RemoveRange(account.DebitCards);
+            account.DebitCards.Clear();
         }
     }
 
@@ -527,7 +571,10 @@ public partial class AccountService : IAccountService
                 TenureMonths = a.LoanDetails.TenureMonths,
                 NextEmiDueDate = a.LoanDetails.NextEmiDueDate,
                 StartDate = a.LoanDetails.StartDate,
-                DesignatedPayingAccountId = a.LoanDetails.DesignatedPayingAccountId
+                DesignatedPayingAccountId = a.LoanDetails.DesignatedPayingAccountId,
+                InterestType = a.LoanDetails.InterestType,
+                PrepaymentChargePercent = a.LoanDetails.PrepaymentChargePercent,
+                ForeclosureChargePercent = a.LoanDetails.ForeclosureChargePercent
             },
             BankAccountDetails = a.BankAccountDetails is null ? null : new BankAccountDetailsDto
             {
@@ -536,7 +583,17 @@ public partial class AccountService : IAccountService
                 MinimumBalance = a.BankAccountDetails.MinimumBalance,
                 InterestCreditDay = a.BankAccountDetails.InterestCreditDay,
                 AutoPostInterest = a.BankAccountDetails.AutoPostInterest
-            }
+            },
+            DebitCards = a.DebitCards.Select(c => new DebitCardDto
+            {
+                Id = c.Id,
+                Label = c.Label,
+                CardNetwork = c.CardNetwork,
+                CardTier = c.CardTier,
+                Last4 = c.Last4,
+                ExpiryMonth = c.ExpiryMonth,
+                ExpiryYear = c.ExpiryYear
+            }).ToList()
         };
     }
 

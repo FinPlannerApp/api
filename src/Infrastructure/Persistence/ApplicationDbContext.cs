@@ -49,6 +49,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>, IApplica
     public DbSet<LoanDetails> LoanDetails { get; set; }
     public DbSet<InvestmentDetails> InvestmentDetails { get; set; }
     public DbSet<BankAccountDetails> BankAccountDetails { get; set; }
+    public DbSet<DebitCard> DebitCards { get; set; }
     public DbSet<TransactionCategory> TransactionCategories { get; set; }
     public DbSet<Feedback> Feedbacks { get; set; }
     public DbSet<Budget> Budgets { get; set; }
@@ -378,6 +379,18 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>, IApplica
             e.HasOne(d => d.Account)
                 .WithOne(a => a.BankAccountDetails)
                 .HasForeignKey<BankAccountDetails>(d => d.AccountId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+        builder.Entity<DebitCard>(e =>
+        {
+            e.ToTable("DebitCards", "accounts");
+            e.Property(c => c.Label).HasMaxLength(64);
+            e.Property(c => c.CardNetwork).HasMaxLength(32);
+            e.Property(c => c.CardTier).HasMaxLength(64);
+            e.Property(c => c.Last4).HasMaxLength(4);
+            e.HasOne(c => c.Account)
+                .WithMany(a => a.DebitCards)
+                .HasForeignKey(c => c.AccountId)
                 .OnDelete(DeleteBehavior.Cascade);
         });
 

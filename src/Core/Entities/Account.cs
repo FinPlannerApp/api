@@ -42,4 +42,5 @@ public class Account : BaseEntity
     public LoanDetails? LoanDetails { get; set; }
     public InvestmentDetails? InvestmentDetails { get; set; }
     public BankAccountDetails? BankAccountDetails { get; set; }
+    public ICollection<DebitCard> DebitCards { get; set; } = new List<DebitCard>();
 }

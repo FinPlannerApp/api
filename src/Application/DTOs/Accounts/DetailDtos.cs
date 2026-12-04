@@ -34,6 +34,9 @@ public class LoanDetailsDto
     public DateTime? NextEmiDueDate { get; set; }
     public DateTime? StartDate { get; set; }
     public int? DesignatedPayingAccountId { get; set; }
+    public LoanInterestType InterestType { get; set; } = LoanInterestType.ReducingBalance;
+    public decimal? PrepaymentChargePercent { get; set; }
+    public decimal? ForeclosureChargePercent { get; set; }
 }
 
 public class BankAccountDetailsDto
@@ -43,4 +46,19 @@ public class BankAccountDetailsDto
     public decimal? MinimumBalance { get; set; }
     public int? InterestCreditDay { get; set; }
     public bool AutoPostInterest { get; set; }
+}
+
+public class DebitCardDto
+{
+    public int? Id { get; set; }
+    [System.ComponentModel.DataAnnotations.StringLength(64)]
+    public string? Label { get; set; }
+    [System.ComponentModel.DataAnnotations.StringLength(32)]
+    public string? CardNetwork { get; set; }
+    [System.ComponentModel.DataAnnotations.StringLength(64)]
+    public string? CardTier { get; set; }
+    [System.ComponentModel.DataAnnotations.StringLength(4)]
+    public string? Last4 { get; set; }
+    public int? ExpiryMonth { get; set; }
+    public int? ExpiryYear { get; set; }
 }

@@ -13,6 +13,7 @@ public interface IApplicationDbContext
     DbSet<LoanDetails> LoanDetails { get; }
     DbSet<InvestmentDetails> InvestmentDetails { get; }
     DbSet<BankAccountDetails> BankAccountDetails { get; }
+    DbSet<DebitCard> DebitCards { get; }
     DbSet<TransactionCategory> TransactionCategories { get; }
     DbSet<Feedback> Feedbacks { get; }
     DbSet<Budget> Budgets { get; }
