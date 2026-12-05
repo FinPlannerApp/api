@@ -85,6 +85,10 @@ public class InvestmentDetails : BaseEntity
     public decimal? LastPrice { get; set; }
     public DateTime? LastPriceDate { get; set; }
     public string? LastPriceError { get; set; }
+
+    public decimal? EmployeeEpf { get; set; }
+    public decimal? EmployerEpf { get; set; }
+    public decimal? PensionEps { get; set; }
 }
 
 public class BankAccountDetails : BaseEntity

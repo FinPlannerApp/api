@@ -368,6 +368,9 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>, IApplica
             e.Property(d => d.CurrentValue).HasColumnType("numeric(18,2)");
             e.Property(d => d.Units).HasColumnType("numeric(18,4)");
             e.Property(d => d.LastPrice).HasColumnType("numeric(18,4)");
+            e.Property(d => d.EmployeeEpf).HasColumnType("numeric(18,2)");
+            e.Property(d => d.EmployerEpf).HasColumnType("numeric(18,2)");
+            e.Property(d => d.PensionEps).HasColumnType("numeric(18,2)");
             e.HasOne(d => d.Account)
                 .WithOne(a => a.InvestmentDetails)
                 .HasForeignKey<InvestmentDetails>(d => d.AccountId)

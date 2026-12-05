@@ -57,6 +57,14 @@ API will be available at `http://localhost:5000`.
 | `POST /api/transactions/bulk` | Batch transaction create |
 | `GET /health` | Health check endpoint |
 
+## Recurring transactions
+
+The API checks for due recurring transactions daily at 01:00 UTC (06:30 IST) and about 45 seconds after startup. If an active transaction fails to post, its due date stays pending for the next check. A successful retry uses the original scheduled date and advances the schedule from that occurrence.
+
+## EPF passbook breakdown
+
+EPF holdings accept optional employee EPF, employer EPF, and pension EPS totals on creation and valuation updates. The breakdown is stored separately from the holding valuation and ledger. Flyway migration `V92__epf_passbook_breakdown.sql` adds the fields.
+
 ## Versions and release notes
 
 > Step-by-step guide with templates for developers and AI agents: **[docs/RELEASE_NOTES.md](docs/RELEASE_NOTES.md)**.

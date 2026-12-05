@@ -3,8 +3,16 @@ using Domain.Enums;
 
 namespace Application.DTOs.Accounts;
 
+public class EpfPassbookDto
+{
+    [JsonPropertyName("employeeEpf")] public decimal? EmployeeEpf { get; set; }
+    [JsonPropertyName("employerEpf")] public decimal? EmployerEpf { get; set; }
+    [JsonPropertyName("pensionEps")] public decimal? PensionEps { get; set; }
+}
+
 public class InvestmentHoldingDto
 {
+    [JsonPropertyName("epfPassbook")] public EpfPassbookDto? EpfPassbook { get; set; }
     [JsonPropertyName("accountId")] public int AccountId { get; set; }
     [JsonPropertyName("name")] public string Name { get; set; } = string.Empty;
     [JsonPropertyName("kind")] public InvestmentKind Kind { get; set; }
@@ -63,6 +71,7 @@ public class InvestmentOverviewDto
 
 public class CreateInvestmentDto
 {
+    [JsonPropertyName("epfPassbook")] public EpfPassbookDto? EpfPassbook { get; set; }
     [JsonPropertyName("name")] public string Name { get; set; } = string.Empty;
     [JsonPropertyName("kind")] public InvestmentKind Kind { get; set; }
     /// <summary>Amount already invested (cost) — recorded as the opening balance. 0 if you will fund it by transfer.</summary>
@@ -75,6 +84,7 @@ public class CreateInvestmentDto
 
 public class SetInvestmentValuationDto
 {
+    [JsonPropertyName("epfPassbook")] public EpfPassbookDto? EpfPassbook { get; set; }
     [JsonPropertyName("accountId")] public int AccountId { get; set; }
     [JsonPropertyName("kind")] public InvestmentKind? Kind { get; set; }
     /// <summary>Ignored (not required) when autoValuation is on and units + symbol are given.</summary>

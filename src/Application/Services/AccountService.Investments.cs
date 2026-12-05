@@ -83,7 +83,8 @@ public partial class AccountService
                 MonthlySip = Math.Round(monthly, 2),
                 Units = a.InvestmentDetails?.Units, AutoValuation = a.InvestmentDetails?.AutoValuation ?? false,
                 LastPrice = a.InvestmentDetails?.LastPrice, LastPriceDate = a.InvestmentDetails?.LastPriceDate,
-                LastPriceError = a.InvestmentDetails?.LastPriceError
+                LastPriceError = a.InvestmentDetails?.LastPriceError,
+                EpfPassbook = ReadEpfPassbook(a.InvestmentDetails)
             });
             dto.TotalNetInvested += net;
             dto.TotalValue += value;
@@ -132,6 +133,10 @@ public partial class AccountService
         if (account.AccountCategory?.AccountType != AccountType.Investment)
             return Result.Failure<bool>(new Error("Investment.NotAnInvestment", "This account's category isn't of type Investment."));
 
+        var kind = dto.Kind ?? account.InvestmentDetails?.Kind ?? InvestmentKind.MutualFund;
+        if (ValidateEpfPassbook(kind, dto.EpfPassbook) is { } passbookError)
+            return Result.Failure<bool>(passbookError);
+
         var d = account.InvestmentDetails;
         if (d == null) { d = new InvestmentDetails { AccountId = account.Id }; _context.InvestmentDetails.Add(d); }
         if (dto.Kind.HasValue) d.Kind = dto.Kind.Value;
@@ -152,8 +157,10 @@ public partial class AccountService
             d.CurrentValue = Math.Round(dto.CurrentValue.Value, 2);
             d.ValuedOn = when;
         }
-        else if (!d.AutoValuation)
+        else if (!d.AutoValuation && dto.EpfPassbook == null)
             return Result.Failure<bool>(new Error("Investment.ValueRequired", "Enter what it is worth, or turn on automatic value."));
+
+        if (dto.EpfPassbook != null) WriteEpfPassbook(d, dto.EpfPassbook);
 
         var save = await ConcurrencySafeSave.TrySaveChangesAsync(_context);
         if (save.IsFailure) return Result.Failure<bool>(save.Error);
@@ -180,6 +187,9 @@ public partial class AccountService
         if (dto.InvestedSoFar < 0) return Result.Failure<int>(new Error("Investment.InvalidAmount", "Invested amount can't be negative."));
         if (dto.CurrentValue is < 0) return Result.Failure<int>(new Error("Investment.InvalidValue", "Current value can't be negative."));
 
+        if (ValidateEpfPassbook(dto.Kind, dto.EpfPassbook) is { } passbookError)
+            return Result.Failure<int>(passbookError);
+
         var category = await _context.AccountCategories
             .FirstOrDefaultAsync(c => c.UserId == userId && c.AccountType == AccountType.Investment);
         if (category == null)
@@ -204,10 +214,43 @@ public partial class AccountService
             Units = dto.Units is > 0 ? Math.Round(dto.Units.Value, 4) : null,
             AutoValuation = dto.AutoValuation && !string.IsNullOrWhiteSpace(dto.Symbol) && dto.Units is > 0
         };
+        if (dto.EpfPassbook != null) WriteEpfPassbook(details, dto.EpfPassbook);
         _context.InvestmentDetails.Add(details);
         await _context.SaveChangesAsync(default);
         if (details.AutoValuation) await _prices.RefreshAsync(userId, created.Value.Id, CancellationToken.None);
         await _cache.InvalidateDashboardAsync(userId);
         return Result.Success(created.Value.Id);
+    }
+
+    private static Error? ValidateEpfPassbook(InvestmentKind kind, EpfPassbookDto? passbook)
+    {
+        if (passbook == null) return null;
+        if (kind != InvestmentKind.Epf)
+            return new Error("Investment.NotEpf", "Passbook contributions can only be saved for EPF.");
+        if (new[] { passbook.EmployeeEpf, passbook.EmployerEpf, passbook.PensionEps }
+            .Any(amount => amount is < 0 or > 9999999999999999.99m))
+            return new Error("Investment.InvalidEpfShare", "Enter a valid, non-negative amount for each passbook contribution.");
+        return null;
+    }
+
+    private static EpfPassbookDto? ReadEpfPassbook(InvestmentDetails? details)
+    {
+        if (details?.Kind != InvestmentKind.Epf ||
+            (details.EmployeeEpf == null && details.EmployerEpf == null && details.PensionEps == null))
+            return null;
+
+        return new EpfPassbookDto
+        {
+            EmployeeEpf = details.EmployeeEpf,
+            EmployerEpf = details.EmployerEpf,
+            PensionEps = details.PensionEps
+        };
+    }
+
+    private static void WriteEpfPassbook(InvestmentDetails details, EpfPassbookDto passbook)
+    {
+        details.EmployeeEpf = passbook.EmployeeEpf;
+        details.EmployerEpf = passbook.EmployerEpf;
+        details.PensionEps = passbook.PensionEps;
     }
 }
