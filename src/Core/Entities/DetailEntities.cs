@@ -13,6 +13,7 @@ public class CreditCardDetails : BaseEntity
     public string? Last4 { get; set; }
     public int? ExpiryMonth { get; set; }
     public int? ExpiryYear { get; set; }
+    public decimal RewardPointValueRupees { get; set; } = 0.25m;
     public int AccountId { get; set; }
     public Account Account { get; set; } = null!;
 
@@ -63,6 +64,7 @@ public class LoanDetails : BaseEntity
     /// the balance against.
     /// </summary>
     public int? DesignatedPayingAccountId { get; set; }
+    public bool AutoDeduct { get; set; } = true;
 }
 
 public class InvestmentDetails : BaseEntity
@@ -76,6 +78,7 @@ public class InvestmentDetails : BaseEntity
     public DateTime? ValuedOn { get; set; }
     /// <summary>Optional scheme code / ticker, reserved for automatic valuation later.</summary>
     public string? Symbol { get; set; }
+    public string? AccountNumber { get; set; }
     public string? Notes { get; set; }
 
     /// <summary>Units (mutual fund) or shares held. Needed for automatic valuation: value = units × latest price.</summary>

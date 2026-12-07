@@ -61,6 +61,9 @@ public partial class AttachmentService : IAttachmentService
             case "InsurancePolicy":
                 return await _context.InsurancePolicies.AnyAsync(p => p.Id == entityId && p.UserId == userId)
                     ? Result.Success(true) : NotFound();
+            case "Investment":
+                return await _context.Accounts.AnyAsync(a => a.Id == entityId && a.UserId == userId)
+                    ? Result.Success(true) : NotFound();
             case "Transaction":
                 return await _context.Transactions.AnyAsync(t => t.Id == entityId && t.UserId == userId)
                     ? Result.Success(true) : NotFound();

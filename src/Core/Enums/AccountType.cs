@@ -36,7 +36,8 @@ public enum InvestmentKind
     Etf = 10,
     RealEstate = 11,
     Crypto = 12,
-    PostOffice = 13
+    PostOffice = 13,
+    Apy = 14
 }
 
 public enum InterestFrequency

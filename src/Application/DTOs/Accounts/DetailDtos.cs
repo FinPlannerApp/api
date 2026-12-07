@@ -12,6 +12,7 @@ public class CreditCardDetailsDto
     public string? Last4 { get; set; }
     public int? ExpiryMonth { get; set; }
     public int? ExpiryYear { get; set; }
+    public decimal RewardPointValueRupees { get; set; } = 0.25m;
     public decimal? CreditLimit { get; set; }
     public decimal? MinimumDueAmount { get; set; }
     public DateTime? DueDate { get; set; }
@@ -38,6 +39,7 @@ public class LoanDetailsDto
     public DateTime? NextEmiDueDate { get; set; }
     public DateTime? StartDate { get; set; }
     public int? DesignatedPayingAccountId { get; set; }
+    public bool AutoDeduct { get; set; } = true;
     public LoanInterestType InterestType { get; set; } = LoanInterestType.ReducingBalance;
     public decimal? PrepaymentChargePercent { get; set; }
     public decimal? ForeclosureChargePercent { get; set; }

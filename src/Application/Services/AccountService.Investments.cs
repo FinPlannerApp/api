@@ -74,7 +74,9 @@ public partial class AccountService
             {
                 AccountId = a.Id, Name = a.Name,
                 Kind = a.InvestmentDetails?.Kind ?? InvestmentKind.Other,
-                Symbol = a.InvestmentDetails?.Symbol, Notes = a.InvestmentDetails?.Notes,
+                Symbol = a.InvestmentDetails?.Symbol,
+                AccountNumber = a.InvestmentDetails?.AccountNumber,
+                Notes = a.InvestmentDetails?.Notes,
                 NetInvested = net, CurrentValue = cv, ValuedOn = valuedOn,
                 IsStale = cv.HasValue && valuedOn.HasValue && (today - valuedOn.Value).TotalDays > StaleValuationDays,
                 Gain = gain,
@@ -141,6 +143,7 @@ public partial class AccountService
         if (d == null) { d = new InvestmentDetails { AccountId = account.Id }; _context.InvestmentDetails.Add(d); }
         if (dto.Kind.HasValue) d.Kind = dto.Kind.Value;
         if (dto.Symbol != null) d.Symbol = dto.Symbol.Trim().Length == 0 ? null : dto.Symbol.Trim();
+        if (dto.AccountNumber != null) d.AccountNumber = dto.AccountNumber.Trim().Length == 0 ? null : dto.AccountNumber.Trim();
         if (dto.Notes != null) d.Notes = dto.Notes.Trim().Length == 0 ? null : dto.Notes.Trim();
         if (dto.Units.HasValue) d.Units = Math.Round(dto.Units.Value, 4);
         if (dto.AutoValuation.HasValue) d.AutoValuation = dto.AutoValuation.Value;
@@ -211,6 +214,7 @@ public partial class AccountService
             CurrentValue = dto.CurrentValue.HasValue ? Math.Round(dto.CurrentValue.Value, 2) : null,
             ValuedOn = dto.CurrentValue.HasValue ? DateTime.UtcNow : null,
             Symbol = string.IsNullOrWhiteSpace(dto.Symbol) ? null : dto.Symbol.Trim(),
+            AccountNumber = string.IsNullOrWhiteSpace(dto.AccountNumber) ? null : dto.AccountNumber.Trim(),
             Units = dto.Units is > 0 ? Math.Round(dto.Units.Value, 4) : null,
             AutoValuation = dto.AutoValuation && !string.IsNullOrWhiteSpace(dto.Symbol) && dto.Units is > 0
         };
@@ -252,5 +256,24 @@ public partial class AccountService
         details.EmployeeEpf = passbook.EmployeeEpf;
         details.EmployerEpf = passbook.EmployerEpf;
         details.PensionEps = passbook.PensionEps;
+    }
+
+    public async Task<Result<int>> BulkSetInvestmentValuationAsync(string userId, BulkSetInvestmentValuationDto dto)
+    {
+        if (dto.Items == null || dto.Items.Count == 0)
+            return Result.Success(0);
+
+        int updated = 0;
+        foreach (var item in dto.Items)
+        {
+            if (!item.CurrentValue.HasValue && !(item.AutoValuation ?? false))
+                continue;
+            var res = await SetInvestmentValuationAsync(userId, item);
+            if (res.IsFailure)
+                return Result.Failure<int>(res.Error);
+            updated++;
+        }
+
+        return Result.Success(updated);
     }
 }

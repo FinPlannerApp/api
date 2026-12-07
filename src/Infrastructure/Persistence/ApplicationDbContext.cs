@@ -103,6 +103,8 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>, IApplica
     public DbSet<CreditCardRewardPoints> CreditCardRewardPoints => Set<CreditCardRewardPoints>();
     public DbSet<PaymentAppWalletLedgerEntry> PaymentAppWalletLedgerEntries => Set<PaymentAppWalletLedgerEntry>();
     public DbSet<CashbackWalletProfile> CashbackWalletProfiles => Set<CashbackWalletProfile>();
+    public DbSet<MoneyRitual> MoneyRituals => Set<MoneyRitual>();
+    public DbSet<MoneyRitualStep> MoneyRitualSteps => Set<MoneyRitualStep>();
     public DbSet<SplitGroup> SplitGroups => Set<SplitGroup>();
     public DbSet<SplitGroupMember> SplitGroupMembers => Set<SplitGroupMember>();
     public DbSet<SplitExpense> SplitExpenses => Set<SplitExpense>();
@@ -960,7 +962,41 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>, IApplica
             e.HasOne(r => r.CreditCardBill)
                 .WithMany()
                 .HasForeignKey(r => r.CreditCardBillId)
+                .IsRequired(false)
                 .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<MoneyRitual>(e =>
+        {
+            e.ToTable("MoneyRituals", "accounts");
+            e.Property(r => r.Name).HasMaxLength(100);
+            e.Property(r => r.Description).HasMaxLength(300);
+            e.Property(r => r.Icon).HasMaxLength(50);
+            e.HasOne(r => r.SourceAccount)
+                .WithMany()
+                .HasForeignKey(r => r.SourceAccountId)
+                .IsRequired(false)
+                .OnDelete(DeleteBehavior.SetNull);
+            e.HasMany(r => r.Steps)
+                .WithOne(s => s.Ritual)
+                .HasForeignKey(s => s.RitualId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<MoneyRitualStep>(e =>
+        {
+            e.ToTable("MoneyRitualSteps", "accounts");
+            e.Property(s => s.Description).HasMaxLength(200);
+            e.HasOne(s => s.TargetAccount)
+                .WithMany()
+                .HasForeignKey(s => s.TargetAccountId)
+                .IsRequired(false)
+                .OnDelete(DeleteBehavior.SetNull);
+            e.HasOne(s => s.TargetBucket)
+                .WithMany()
+                .HasForeignKey(s => s.TargetBucketId)
+                .IsRequired(false)
+                .OnDelete(DeleteBehavior.SetNull);
         });
 
         builder.Entity<PaymentAppWalletLedgerEntry>(e =>

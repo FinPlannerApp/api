@@ -17,6 +17,7 @@ public class InvestmentHoldingDto
     [JsonPropertyName("name")] public string Name { get; set; } = string.Empty;
     [JsonPropertyName("kind")] public InvestmentKind Kind { get; set; }
     [JsonPropertyName("symbol")] public string? Symbol { get; set; }
+    [JsonPropertyName("accountNumber")] public string? AccountNumber { get; set; }
     [JsonPropertyName("notes")] public string? Notes { get; set; }
     /// <summary>Money put in minus money taken out, from the ledger.</summary>
     [JsonPropertyName("netInvested")] public decimal NetInvested { get; set; }
@@ -78,6 +79,7 @@ public class CreateInvestmentDto
     [JsonPropertyName("investedSoFar")] public decimal InvestedSoFar { get; set; }
     [JsonPropertyName("currentValue")] public decimal? CurrentValue { get; set; }
     [JsonPropertyName("symbol")] public string? Symbol { get; set; }
+    [JsonPropertyName("accountNumber")] public string? AccountNumber { get; set; }
     [JsonPropertyName("units")] public decimal? Units { get; set; }
     [JsonPropertyName("autoValuation")] public bool AutoValuation { get; set; }
 }
@@ -93,5 +95,11 @@ public class SetInvestmentValuationDto
     [JsonPropertyName("autoValuation")] public bool? AutoValuation { get; set; }
     [JsonPropertyName("valuedOn")] public DateTime? ValuedOn { get; set; }
     [JsonPropertyName("symbol")] public string? Symbol { get; set; }
+    [JsonPropertyName("accountNumber")] public string? AccountNumber { get; set; }
     [JsonPropertyName("notes")] public string? Notes { get; set; }
+}
+
+public class BulkSetInvestmentValuationDto
+{
+    [JsonPropertyName("items")] public List<SetInvestmentValuationDto> Items { get; set; } = new();
 }

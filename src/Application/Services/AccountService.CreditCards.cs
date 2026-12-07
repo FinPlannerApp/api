@@ -908,4 +908,176 @@ public partial class AccountService
             }
         }
     }
+
+    public async Task<Result<CardRewardsOverviewDto>> GetCardRewardsAsync(string userId, int accountId)
+    {
+        var account = await _context.Accounts
+            .Include(a => a.CreditCardDetails)
+            .AsNoTracking()
+            .FirstOrDefaultAsync(a => a.Id == accountId && a.UserId == userId);
+
+        if (account == null)
+            return Result.Failure<CardRewardsOverviewDto>(new Error("Account.NotFound", "Credit card account not found."));
+
+        var entries = await _context.CreditCardRewardPoints.AsNoTracking()
+            .Where(r => r.CreditCardAccountId == accountId && r.UserId == userId && !r.IsDeleted)
+            .OrderByDescending(r => r.CreatedAt)
+            .ThenByDescending(r => r.Id)
+            .ToListAsync();
+
+        var pointValue = account.CreditCardDetails?.RewardPointValueRupees is > 0
+            ? account.CreditCardDetails.RewardPointValueRupees
+            : 0.25m;
+
+        var now = DateTime.UtcNow;
+        var in30Days = now.AddDays(30);
+
+        var pointsEntries = entries.Where(e => e.RewardType != "Cashback").ToList();
+        var availablePoints = pointsEntries.Sum(e => Math.Max(0, e.PointsRemaining));
+        var expiringBatches = pointsEntries
+            .Where(e => e.PointsRemaining > 0 && e.ExpiryDate.HasValue && e.ExpiryDate.Value >= now)
+            .OrderBy(e => e.ExpiryDate)
+            .ToList();
+
+        return Result.Success(new CardRewardsOverviewDto
+        {
+            AccountId = accountId,
+            PointValueRupees = pointValue,
+            AvailablePoints = availablePoints,
+            EstimatedPointsRupeeValue = Math.Round(availablePoints * pointValue, 2),
+            TotalPointsEarned = pointsEntries.Sum(e => e.PointsEarned),
+            TotalPointsRedeemed = pointsEntries.Sum(e => e.PointsRedeemed),
+            TotalPointsExpired = pointsEntries.Sum(e => e.PointsExpired),
+            TotalCardCashback = entries.Sum(e => e.CashbackAmount),
+            NextExpiryDate = expiringBatches.FirstOrDefault()?.ExpiryDate,
+            ExpiringIn30Days = expiringBatches.Where(e => e.ExpiryDate!.Value <= in30Days).Sum(e => e.PointsRemaining),
+            Entries = entries.Select(e => new CardRewardEntryDto
+            {
+                Id = e.Id,
+                RewardType = e.RewardType,
+                PointsEarned = e.PointsEarned,
+                PointsRedeemed = e.PointsRedeemed,
+                PointsExpired = e.PointsExpired,
+                PointsRemaining = e.PointsRemaining,
+                CashbackAmount = e.CashbackAmount,
+                ExpiryDate = e.ExpiryDate,
+                SourceNote = e.SourceNote,
+                RedemptionNote = e.RedemptionNote,
+                CreatedAt = e.CreatedAt
+            }).ToList()
+        });
+    }
+
+    public async Task<Result<CardRewardEntryDto>> RecordCardRewardAsync(string userId, int accountId, RecordCardRewardDto dto)
+    {
+        if (dto.Amount <= 0)
+            return Result.Failure<CardRewardEntryDto>(new Error("CardReward.InvalidAmount", "Reward amount must be greater than zero."));
+
+        var account = await _context.Accounts
+            .Include(a => a.CreditCardDetails)
+            .FirstOrDefaultAsync(a => a.Id == accountId && a.UserId == userId);
+
+        if (account == null)
+            return Result.Failure<CardRewardEntryDto>(new Error("Account.NotFound", "Credit card account not found."));
+
+        if (dto.PointValueRupees is > 0 && account.CreditCardDetails != null)
+            account.CreditCardDetails.RewardPointValueRupees = dto.PointValueRupees.Value;
+
+        var isCashback = string.Equals(dto.RewardType, "Cashback", StringComparison.OrdinalIgnoreCase);
+        var entry = new CreditCardRewardPoints
+        {
+            UserId = userId,
+            CreditCardAccountId = accountId,
+            RewardType = isCashback ? "Cashback" : "Points",
+            PointsEarned = isCashback ? 0 : Math.Round(dto.Amount, 2),
+            CashbackAmount = isCashback ? Math.Round(dto.Amount, 2) : 0,
+            ExpiryDate = dto.ExpiryDate?.EnsureUtc(),
+            SourceNote = string.IsNullOrWhiteSpace(dto.SourceNote) ? null : dto.SourceNote.Trim()
+        };
+
+        _context.CreditCardRewardPoints.Add(entry);
+        await _context.SaveChangesAsync(default);
+
+        return Result.Success(new CardRewardEntryDto
+        {
+            Id = entry.Id,
+            RewardType = entry.RewardType,
+            PointsEarned = entry.PointsEarned,
+            PointsRedeemed = entry.PointsRedeemed,
+            PointsExpired = entry.PointsExpired,
+            PointsRemaining = entry.PointsRemaining,
+            CashbackAmount = entry.CashbackAmount,
+            ExpiryDate = entry.ExpiryDate,
+            SourceNote = entry.SourceNote,
+            RedemptionNote = entry.RedemptionNote,
+            CreatedAt = entry.CreatedAt
+        });
+    }
+
+    public async Task<Result<bool>> RedeemCardRewardsAsync(string userId, int accountId, RedeemCardRewardDto dto)
+    {
+        if (dto.Points <= 0)
+            return Result.Failure<bool>(new Error("CardReward.InvalidPoints", "Points to redeem must be greater than zero."));
+
+        var batches = await _context.CreditCardRewardPoints
+            .Where(r => r.CreditCardAccountId == accountId && r.UserId == userId && !r.IsDeleted && r.RewardType != "Cashback")
+            .OrderBy(r => r.ExpiryDate == null)
+            .ThenBy(r => r.ExpiryDate)
+            .ThenBy(r => r.Id)
+            .ToListAsync();
+
+        var available = batches.Sum(b => Math.Max(0, b.PointsRemaining));
+        if (dto.Points > available)
+            return Result.Failure<bool>(new Error("CardReward.InsufficientPoints", $"Only {available:0.##} points available to redeem."));
+
+        var remaining = dto.Points;
+        foreach (var b in batches)
+        {
+            if (remaining <= 0) break;
+            var free = Math.Max(0, b.PointsRemaining);
+            if (free <= 0) continue;
+            var take = Math.Min(free, remaining);
+            b.PointsRedeemed += take;
+            if (!string.IsNullOrWhiteSpace(dto.RedemptionNote))
+                b.RedemptionNote = dto.RedemptionNote.Trim();
+            remaining -= take;
+        }
+
+        if (dto.StatementCreditAmount is > 0)
+        {
+            var account = await _context.Accounts.FirstOrDefaultAsync(a => a.Id == accountId && a.UserId == userId);
+            if (account != null)
+            {
+                _context.Transactions.Add(new Transaction
+                {
+                    UserId = userId,
+                    AccountId = accountId,
+                    Amount = Math.Round(dto.StatementCreditAmount.Value, 2),
+                    Date = DateTime.UtcNow,
+                    Type = TransactionType.Income,
+                    Description = string.IsNullOrWhiteSpace(dto.RedemptionNote)
+                        ? $"Reward points redeemed ({dto.Points:0.##} pts)"
+                        : $"Reward points redeemed: {dto.RedemptionNote.Trim()}"
+                });
+                account.Balance += Math.Round(dto.StatementCreditAmount.Value, 2);
+            }
+        }
+
+        await _context.SaveChangesAsync(default);
+        await _cache.InvalidateDashboardAsync(userId);
+        return Result.Success(true);
+    }
+
+    public async Task<Result<bool>> DeleteCardRewardAsync(string userId, int accountId, int entryId)
+    {
+        var entry = await _context.CreditCardRewardPoints
+            .FirstOrDefaultAsync(r => r.Id == entryId && r.CreditCardAccountId == accountId && r.UserId == userId && !r.IsDeleted);
+        if (entry == null)
+            return Result.Failure<bool>(new Error("CardReward.NotFound", "Reward entry not found."));
+
+        entry.IsDeleted = true;
+        entry.DeletedAt = DateTime.UtcNow;
+        await _context.SaveChangesAsync(default);
+        return Result.Success(true);
+    }
 }

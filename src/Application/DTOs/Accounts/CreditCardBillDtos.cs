@@ -105,3 +105,49 @@ public class StatementCycleDto
     public DateTime StatementDate { get; set; }
     public decimal BillAmount { get; set; }
 }
+
+public class CardRewardEntryDto
+{
+    public int Id { get; set; }
+    public string RewardType { get; set; } = "Points"; // "Points" | "Cashback"
+    public decimal PointsEarned { get; set; }
+    public decimal PointsRedeemed { get; set; }
+    public decimal PointsExpired { get; set; }
+    public decimal PointsRemaining { get; set; }
+    public decimal CashbackAmount { get; set; }
+    public DateTime? ExpiryDate { get; set; }
+    public string? SourceNote { get; set; }
+    public string? RedemptionNote { get; set; }
+    public DateTime CreatedAt { get; set; }
+}
+
+public class CardRewardsOverviewDto
+{
+    public int AccountId { get; set; }
+    public decimal PointValueRupees { get; set; }
+    public decimal AvailablePoints { get; set; }
+    public decimal EstimatedPointsRupeeValue { get; set; }
+    public decimal TotalPointsEarned { get; set; }
+    public decimal TotalPointsRedeemed { get; set; }
+    public decimal TotalPointsExpired { get; set; }
+    public decimal TotalCardCashback { get; set; }
+    public DateTime? NextExpiryDate { get; set; }
+    public decimal ExpiringIn30Days { get; set; }
+    public List<CardRewardEntryDto> Entries { get; set; } = new();
+}
+
+public class RecordCardRewardDto
+{
+    public string RewardType { get; set; } = "Points"; // "Points" | "Cashback"
+    public decimal Amount { get; set; }
+    public DateTime? ExpiryDate { get; set; }
+    public string? SourceNote { get; set; }
+    public decimal? PointValueRupees { get; set; }
+}
+
+public class RedeemCardRewardDto
+{
+    public decimal Points { get; set; }
+    public string? RedemptionNote { get; set; }
+    public decimal? StatementCreditAmount { get; set; }
+}

@@ -20,6 +20,7 @@ public static class ApplicationServiceExtensions
         });
 
         services.AddScoped<IAccountService, AccountService>();
+        services.AddScoped<IRitualService, RitualService>();
         services.AddScoped<ISavingsBucketService, SavingsBucketService>();
         services.AddScoped<IMerchantService, MerchantService>();
         services.AddScoped<ITransactionRuleService, TransactionRuleService>();

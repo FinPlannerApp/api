@@ -92,6 +92,10 @@ public class AccountsController : BaseController
     public async Task<IActionResult> SetInvestmentValuation([FromBody] SetInvestmentValuationDto dto)
         => HandleResult(await _accountService.SetInvestmentValuationAsync(UserId, dto));
 
+    [HttpPost("investments-bulk-valuation")]
+    public async Task<IActionResult> BulkSetInvestmentValuation([FromBody] BulkSetInvestmentValuationDto dto)
+        => HandleResult(await _accountService.BulkSetInvestmentValuationAsync(UserId, dto));
+
     /// <summary>Savings interest that has accrued for finished periods but is not yet recorded, plus interest earned/paid totals.</summary>
     [HttpGet("interest-overview")]
     public async Task<IActionResult> GetInterestOverview()
@@ -145,6 +149,22 @@ public class AccountsController : BaseController
     [HttpGet("{accountId}/credit-card-history")]
     public async Task<IActionResult> GetCreditCardHistory(int accountId, [FromQuery] int statementPage = 1, [FromQuery] int paymentPage = 1)
         => HandleResult(await _accountService.GetCreditCardHistoryAsync(UserId, accountId, statementPage, paymentPage));
+
+    [HttpGet("{accountId}/card-rewards")]
+    public async Task<IActionResult> GetCardRewards(int accountId)
+        => HandleResult(await _accountService.GetCardRewardsAsync(UserId, accountId));
+
+    [HttpPost("{accountId}/card-rewards/record")]
+    public async Task<IActionResult> RecordCardReward(int accountId, [FromBody] RecordCardRewardDto dto)
+        => HandleResult(await _accountService.RecordCardRewardAsync(UserId, accountId, dto));
+
+    [HttpPost("{accountId}/card-rewards/redeem")]
+    public async Task<IActionResult> RedeemCardRewards(int accountId, [FromBody] RedeemCardRewardDto dto)
+        => HandleResult(await _accountService.RedeemCardRewardsAsync(UserId, accountId, dto));
+
+    [HttpPost("{accountId}/card-rewards/delete")]
+    public async Task<IActionResult> DeleteCardReward(int accountId, [FromBody] Application.DTOs.DeleteDto dto)
+        => HandleResult(await _accountService.DeleteCardRewardAsync(UserId, accountId, dto.Id));
 
     [HttpGet("{accountId}/outstanding-bills")]
     public async Task<IActionResult> GetOutstandingBills(int accountId)

@@ -15,6 +15,7 @@ public interface IAccountService
     Task<Result<InvestmentOverviewDto>> GetInvestmentOverviewAsync(string userId);
     Task<Result<string>> RefreshInvestmentPricesAsync(string userId);
     Task<Result<bool>> SetInvestmentValuationAsync(string userId, SetInvestmentValuationDto dto);
+    Task<Result<int>> BulkSetInvestmentValuationAsync(string userId, BulkSetInvestmentValuationDto dto);
     Task<Result<int>> CreateInvestmentAsync(string userId, CreateInvestmentDto dto);
     Task<Result<InterestOverviewDto>> GetInterestOverviewAsync(string userId);
     Task<Result<bool>> PostInterestAsync(string userId, PostInterestDto dto);
@@ -26,6 +27,10 @@ public interface IAccountService
     Task<Result<bool>> MarkCreditCardBillPaidAsync(string userId, int billId);
     Task<Result<List<StatementCycleDto>>> GetStatementCyclesAsync(string userId, int accountId);
     Task<Result<CardHistoryDto>> GetCreditCardHistoryAsync(string userId, int accountId, int statementPage = 1, int paymentPage = 1);
+    Task<Result<CardRewardsOverviewDto>> GetCardRewardsAsync(string userId, int accountId);
+    Task<Result<CardRewardEntryDto>> RecordCardRewardAsync(string userId, int accountId, RecordCardRewardDto dto);
+    Task<Result<bool>> RedeemCardRewardsAsync(string userId, int accountId, RedeemCardRewardDto dto);
+    Task<Result<bool>> DeleteCardRewardAsync(string userId, int accountId, int entryId);
     Task<Result<AccountDto>> AdjustBalanceAsync(string userId, AdjustBalanceDto dto);
     Task<Result<CreditCardBillResultDto>> RecordCreditCardBillAsync(string userId, RecordCreditCardBillDto dto);
     Task<Result<CreditCardPaymentBatchResultDto>> MakeCreditCardPaymentBatchAsync(string userId, MakeCreditCardPaymentBatchDto dto);

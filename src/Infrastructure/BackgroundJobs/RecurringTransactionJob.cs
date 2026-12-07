@@ -203,6 +203,8 @@ public class RecurringTransactionJob
           }
         }
 
+        await ProcessDueLoanAutoDeductionsAsync(now, failures);
+
         if (failures.Any())
         {
             var failedIds = string.Join(", ", failures.Select(f => f.Id));
@@ -218,18 +220,104 @@ public class RecurringTransactionJob
         _logger.LogInformation("All recurring transactions processed successfully.");
     }
 
+    private async Task ProcessDueLoanAutoDeductionsAsync(DateTime now, List<(int Id, string Desc, Exception Ex)> failures)
+    {
+        var coveredLoanIds = await _context.RecurringTransactions.AsNoTracking()
+            .Where(rt => rt.IsActive && !rt.IsDeleted && rt.LinkedLoanAccountId.HasValue)
+            .Select(rt => rt.LinkedLoanAccountId!.Value)
+            .Distinct()
+            .ToListAsync();
+
+        var dueLoans = await _context.Accounts
+            .Include(a => a.AccountCategory)
+            .Include(a => a.LoanDetails)
+            .Where(a => !a.IsDeleted
+                && a.Balance != 0
+                && a.AccountCategory != null && a.AccountCategory.AccountType == AccountType.Loan
+                && a.LoanDetails != null
+                && a.LoanDetails.AutoDeduct
+                && a.LoanDetails.DesignatedPayingAccountId.HasValue
+                && a.LoanDetails.EmiAmount.HasValue && a.LoanDetails.EmiAmount.Value > 0
+                && a.LoanDetails.NextEmiDueDate.HasValue && a.LoanDetails.NextEmiDueDate.Value <= now
+                && !coveredLoanIds.Contains(a.Id))
+            .ToListAsync();
+
+        foreach (var loan in dueLoans)
+        {
+            var details = loan.LoanDetails!;
+            for (int occurrence = 0; occurrence < 12; occurrence++)
+            {
+                if (!details.NextEmiDueDate.HasValue || details.NextEmiDueDate.Value > now || loan.Balance == 0)
+                    break;
+
+                bool committed = false;
+                var dueDate = details.NextEmiDueDate.Value;
+                await using var dbTransaction = await ((DbContext)_context).Database.BeginTransactionAsync();
+                try
+                {
+                    if (!await TryLockAsync($"loan-autodeduct:{loan.Id}"))
+                    {
+                        await dbTransaction.RollbackAsync();
+                        break;
+                    }
+
+                    var outstanding = Math.Abs(loan.Balance);
+                    var monthlyRate = (details.InterestRate ?? 0m) / 100m / 12m;
+                    var maxValid = outstanding + Math.Round(outstanding * monthlyRate, 2);
+                    var amount = Math.Min(details.EmiAmount!.Value, maxValid);
+                    if (amount <= 0)
+                    {
+                        await dbTransaction.RollbackAsync();
+                        break;
+                    }
+
+                    var res = await _accountService.MakeLoanPaymentAsync(loan.UserId, new MakeLoanPaymentDto
+                    {
+                        LoanAccountId = loan.Id,
+                        PayingAccountId = details.DesignatedPayingAccountId!.Value,
+                        Amount = amount,
+                        Date = dueDate
+                    });
+
+                    if (res.IsSuccess)
+                    {
+                        await dbTransaction.CommitAsync();
+                        committed = true;
+                        _logger.LogInformation("Auto-deducted loan EMI for account {LoanId} ({LoanName}) on {Date}.", loan.Id, loan.Name, dueDate);
+                    }
+                    else
+                    {
+                        await dbTransaction.RollbackAsync();
+                        _logger.LogWarning("Auto-deduct skipped for loan {LoanId}: {Code} - {Desc}", loan.Id, res.Error.Code, res.Error.Description);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    await dbTransaction.RollbackAsync();
+                    failures.Add((loan.Id, $"Loan EMI: {loan.Name}", ex));
+                    _logger.LogError(ex, "Exception auto-deducting loan {Id}", loan.Id);
+                }
+
+                if (!committed) break;
+            }
+        }
+    }
+
     /// <summary>
     /// Transaction-scoped Postgres advisory lock for one recurring item (released automatically on
     /// commit/rollback). Returns true when there is no Postgres to lock against (unit tests).
     /// </summary>
     private async Task<bool> TryLockAsync(int recurringId)
+        => await TryLockAsync("recurring-tx:" + recurringId);
+
+    private async Task<bool> TryLockAsync(string lockKey)
     {
         var db = ((DbContext)_context).Database;
         if (db.ProviderName == null || !db.ProviderName.Contains("Npgsql", StringComparison.OrdinalIgnoreCase))
             return true;
 
         return await db.SqlQuery<bool>(
-                $"SELECT pg_try_advisory_xact_lock(hashtext({"recurring-tx:" + recurringId})) AS \"Value\"")
+                $"SELECT pg_try_advisory_xact_lock(hashtext({lockKey})) AS \"Value\"")
             .SingleAsync();
     }
 

@@ -233,6 +233,7 @@ public partial class AccountService : IAccountService
             account.CreditCardDetails.Last4 = ccDigits.Length > 0 ? ccDigits[^Math.Min(4, ccDigits.Length)..] : null;
             account.CreditCardDetails.ExpiryMonth = dto.CreditCardDetails.ExpiryMonth is >= 1 and <= 12 ? dto.CreditCardDetails.ExpiryMonth : null;
             account.CreditCardDetails.ExpiryYear = dto.CreditCardDetails.ExpiryYear is >= 2000 and <= 2100 ? dto.CreditCardDetails.ExpiryYear : null;
+            account.CreditCardDetails.RewardPointValueRupees = dto.CreditCardDetails.RewardPointValueRupees > 0 ? dto.CreditCardDetails.RewardPointValueRupees : 0.25m;
             account.CreditCardDetails.MinimumDueAmount = dto.CreditCardDetails.MinimumDueAmount;
             account.CreditCardDetails.DueDate = dto.CreditCardDetails.DueDate;
             account.CreditCardDetails.StatementClosingDate = dto.CreditCardDetails.StatementClosingDate;
@@ -259,6 +260,7 @@ public partial class AccountService : IAccountService
             account.LoanDetails.NextEmiDueDate = dto.LoanDetails.NextEmiDueDate;
             account.LoanDetails.StartDate = dto.LoanDetails.StartDate;
             account.LoanDetails.DesignatedPayingAccountId = dto.LoanDetails.DesignatedPayingAccountId;
+            account.LoanDetails.AutoDeduct = dto.LoanDetails.AutoDeduct;
             account.LoanDetails.InterestType = dto.LoanDetails.InterestType;
             account.LoanDetails.PrepaymentChargePercent = dto.LoanDetails.PrepaymentChargePercent;
             account.LoanDetails.ForeclosureChargePercent = dto.LoanDetails.ForeclosureChargePercent;
@@ -564,6 +566,7 @@ public partial class AccountService : IAccountService
                 Last4 = a.CreditCardDetails.Last4,
                 ExpiryMonth = a.CreditCardDetails.ExpiryMonth,
                 ExpiryYear = a.CreditCardDetails.ExpiryYear,
+                RewardPointValueRupees = a.CreditCardDetails.RewardPointValueRupees,
                 MinimumDueAmount = a.CreditCardDetails.MinimumDueAmount,
                 DueDate = a.CreditCardDetails.DueDate,
                 StatementClosingDate = a.CreditCardDetails.StatementClosingDate,
@@ -579,6 +582,7 @@ public partial class AccountService : IAccountService
                 NextEmiDueDate = a.LoanDetails.NextEmiDueDate,
                 StartDate = a.LoanDetails.StartDate,
                 DesignatedPayingAccountId = a.LoanDetails.DesignatedPayingAccountId,
+                AutoDeduct = a.LoanDetails.AutoDeduct,
                 InterestType = a.LoanDetails.InterestType,
                 PrepaymentChargePercent = a.LoanDetails.PrepaymentChargePercent,
                 ForeclosureChargePercent = a.LoanDetails.ForeclosureChargePercent

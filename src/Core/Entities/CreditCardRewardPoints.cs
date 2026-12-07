@@ -15,12 +15,15 @@ public class CreditCardRewardPoints : BaseEntity
     public int CreditCardAccountId { get; set; }
     public Account CreditCardAccount { get; set; } = null!;
 
-    public int CreditCardBillId { get; set; }
-    public CreditCardBill CreditCardBill { get; set; } = null!;
+    public int? CreditCardBillId { get; set; }
+    public CreditCardBill? CreditCardBill { get; set; }
 
     public decimal PointsEarned { get; set; }
     public decimal PointsRedeemed { get; set; } = 0;
     public decimal PointsExpired { get; set; } = 0;
+    public decimal CashbackAmount { get; set; } = 0;
+    public string RewardType { get; set; } = "Points";
+    public string? SourceNote { get; set; }
 
     // Null means lifetime — no separate boolean needed alongside this,
     // since a bool-plus-nullable-date pair can drift out of sync with
