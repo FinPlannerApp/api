@@ -1,3 +1,4 @@
+using System.Numerics;
 using Application.Common.Helpers;
 using Application.Common.Models;
 using Application.Contracts;
@@ -29,14 +30,87 @@ public class RitualService : IRitualService
         _cache = cache;
     }
 
+    private static RecurrenceDayOfWeek ToRecurrenceDay(DayOfWeek dow) => dow switch
+    {
+        DayOfWeek.Monday => RecurrenceDayOfWeek.Monday,
+        DayOfWeek.Tuesday => RecurrenceDayOfWeek.Tuesday,
+        DayOfWeek.Wednesday => RecurrenceDayOfWeek.Wednesday,
+        DayOfWeek.Thursday => RecurrenceDayOfWeek.Thursday,
+        DayOfWeek.Friday => RecurrenceDayOfWeek.Friday,
+        DayOfWeek.Saturday => RecurrenceDayOfWeek.Saturday,
+        DayOfWeek.Sunday => RecurrenceDayOfWeek.Sunday,
+        _ => RecurrenceDayOfWeek.None
+    };
+
+    /// <summary>
+    /// Pre-calculates the exact funding needed for the current calendar month for Daily/Weekly/Custom/Monthly
+    /// schedules (respecting StartDate and EndDate), and monthly reserve equivalents for Quarterly/HalfYearly/Yearly.
+    /// </summary>
+    private static (decimal MonthlyTotal, int? ExactOccurrencesThisMonth) CalculateMonthlyFunding(RecurringTransaction rt, DateTime today)
+    {
+        var monthStart = new DateTime(today.Year, today.Month, 1);
+        var monthEnd = monthStart.AddMonths(1).AddDays(-1);
+        var start = rt.StartDate.Date > monthStart ? rt.StartDate.Date : monthStart;
+        var end = rt.EndDate.HasValue && rt.EndDate.Value.Date < monthEnd ? rt.EndDate.Value.Date : monthEnd;
+
+        if (end < start) return (0m, 0);
+
+        switch (rt.Frequency)
+        {
+            case RecurrenceFrequency.Daily:
+            {
+                int days = (end - start).Days + 1;
+                return (Math.Round(rt.Amount * days, 2), days);
+            }
+            case RecurrenceFrequency.Weekly:
+            {
+                int count = 0;
+                for (var d = start; d <= end; d = d.AddDays(1))
+                    if (d.DayOfWeek == rt.StartDate.DayOfWeek) count++;
+                return (Math.Round(rt.Amount * count, 2), count);
+            }
+            case RecurrenceFrequency.Custom when rt.CustomDays.HasValue && rt.CustomDays.Value != RecurrenceDayOfWeek.None:
+            {
+                int count = 0;
+                for (var d = start; d <= end; d = d.AddDays(1))
+                    if ((rt.CustomDays.Value & ToRecurrenceDay(d.DayOfWeek)) != 0) count++;
+                return (Math.Round(rt.Amount * count, 2), count);
+            }
+            case RecurrenceFrequency.Monthly:
+                return (rt.Amount, 1);
+            case RecurrenceFrequency.Quarterly:
+                return (Math.Round(rt.Amount / 3m, 2), null);
+            case RecurrenceFrequency.HalfYearly:
+                return (Math.Round(rt.Amount / 6m, 2), null);
+            case RecurrenceFrequency.Yearly:
+                return (Math.Round(rt.Amount / 12m, 2), null);
+            default:
+                return (rt.Amount, 1);
+        }
+    }
+
+    private static string FrequencyLabel(RecurrenceFrequency f, RecurrenceDayOfWeek? customDays, int? exactCount = null) => f switch
+    {
+        RecurrenceFrequency.Daily => exactCount.HasValue ? $"Daily ({exactCount}× this mo)" : "Daily",
+        RecurrenceFrequency.Weekly => exactCount.HasValue ? $"Weekly ({exactCount}× this mo)" : "Weekly",
+        RecurrenceFrequency.Monthly => "Monthly",
+        RecurrenceFrequency.Quarterly => "Quarterly (÷3/mo)",
+        RecurrenceFrequency.HalfYearly => "Half-yearly (÷6/mo)",
+        RecurrenceFrequency.Yearly => "Yearly (÷12/mo)",
+        RecurrenceFrequency.Custom when customDays.HasValue && customDays.Value != RecurrenceDayOfWeek.None =>
+            exactCount.HasValue
+                ? $"Custom {BitOperations.PopCount((uint)customDays.Value)}d/wk ({exactCount}× this mo)"
+                : $"Custom ({BitOperations.PopCount((uint)customDays.Value)}d/wk)",
+        _ => "Custom"
+    };
+
     public async Task<Result<List<MoneyRitualDto>>> GetRitualsAsync(string userId, bool includeArchived = false)
     {
         var query = _context.MoneyRituals.AsNoTracking()
             .Include(r => r.SourceAccount)
-            .Include(r => r.Steps.Where(s => !s.IsDeleted))
-                .ThenInclude(s => s.TargetAccount)
-            .Include(r => r.Steps.Where(s => !s.IsDeleted))
-                .ThenInclude(s => s.TargetBucket)
+            .Include(r => r.Steps.Where(s => !s.IsDeleted)).ThenInclude(s => s.SourceAccount)
+            .Include(r => r.Steps.Where(s => !s.IsDeleted)).ThenInclude(s => s.TargetAccount)
+            .Include(r => r.Steps.Where(s => !s.IsDeleted)).ThenInclude(s => s.TargetBucket)
             .Where(r => r.UserId == userId && !r.IsDeleted);
 
         if (!includeArchived)
@@ -93,6 +167,7 @@ public class RitualService : IRitualService
             {
                 SortOrder = order++,
                 StepType = s.StepType,
+                SourceAccountId = s.StepType == RitualStepType.Transfer ? s.SourceAccountId : null,
                 TargetAccountId = s.StepType == RitualStepType.Transfer ? s.TargetAccountId : null,
                 TargetBucketId = s.StepType == RitualStepType.SavingsBucket ? s.TargetBucketId : null,
                 AllocationMode = s.AllocationMode,
@@ -105,6 +180,7 @@ public class RitualService : IRitualService
 
         var reloaded = await _context.MoneyRituals.AsNoTracking()
             .Include(r => r.SourceAccount)
+            .Include(r => r.Steps.Where(s => !s.IsDeleted)).ThenInclude(s => s.SourceAccount)
             .Include(r => r.Steps.Where(s => !s.IsDeleted)).ThenInclude(s => s.TargetAccount)
             .Include(r => r.Steps.Where(s => !s.IsDeleted)).ThenInclude(s => s.TargetBucket)
             .FirstAsync(r => r.Id == ritual.Id);
@@ -125,6 +201,121 @@ public class RitualService : IRitualService
         return Result.Success(true);
     }
 
+    public async Task<Result<List<MonthlyAccountFundingDto>>> GetMonthlyFundingGuideAsync(string userId)
+    {
+        var accounts = await _context.Accounts.AsNoTracking()
+            .Include(a => a.AccountCategory)
+            .Include(a => a.LoanDetails)
+            .Where(a => a.UserId == userId && !a.IsDeleted && !a.IsArchived)
+            .ToListAsync();
+
+        var accountMap = accounts.ToDictionary(a => a.Id);
+
+        var recurring = await _context.RecurringTransactions.AsNoTracking()
+            .Where(r => r.UserId == userId && !r.IsDeleted && r.IsActive
+                        && (r.Type == TransactionType.Expense || r.LinkedInvestmentAccountId != null || r.LinkedLoanAccountId != null))
+            .ToListAsync();
+
+        var byAccount = new Dictionary<int, MonthlyAccountFundingDto>();
+        MonthlyAccountFundingDto? GetGroup(int accountId)
+        {
+            if (!accountMap.TryGetValue(accountId, out var acc)) return null;
+            if (!byAccount.TryGetValue(accountId, out var g))
+            {
+                g = new MonthlyAccountFundingDto
+                {
+                    AccountId = acc.Id,
+                    AccountName = acc.Name,
+                    CurrentBalance = acc.Balance
+                };
+                byAccount[accountId] = g;
+            }
+            return g;
+        }
+
+        var today = DateTime.UtcNow.Date;
+        var coveredLoanIds = new HashSet<int>();
+        foreach (var rt in recurring)
+        {
+            var (monthly, exactCount) = CalculateMonthlyFunding(rt, today);
+            if (monthly <= 0) continue;
+
+            var group = GetGroup(rt.AccountId);
+            if (group == null) continue;
+
+            if (rt.LinkedInvestmentAccountId.HasValue)
+            {
+                var invName = accountMap.GetValueOrDefault(rt.LinkedInvestmentAccountId.Value)?.Name ?? "Investment";
+                group.Items.Add(new MonthlyFundingItemDto
+                {
+                    Kind = "MF / SIP",
+                    Name = rt.Description,
+                    FrequencyLabel = FrequencyLabel(rt.Frequency, rt.CustomDays, exactCount),
+                    PerOccurrenceAmount = rt.Amount,
+                    MonthlyEquivalent = monthly,
+                    DestinationDetail = $"→ {invName}"
+                });
+            }
+            else if (rt.LinkedLoanAccountId.HasValue)
+            {
+                coveredLoanIds.Add(rt.LinkedLoanAccountId.Value);
+                var loanName = accountMap.GetValueOrDefault(rt.LinkedLoanAccountId.Value)?.Name ?? "Loan";
+                group.Items.Add(new MonthlyFundingItemDto
+                {
+                    Kind = "Loan EMI",
+                    Name = rt.Description,
+                    FrequencyLabel = FrequencyLabel(rt.Frequency, rt.CustomDays, exactCount),
+                    PerOccurrenceAmount = rt.Amount,
+                    MonthlyEquivalent = monthly,
+                    DestinationDetail = $"EMI for {loanName}"
+                });
+            }
+            else if (rt.IsObligation)
+            {
+                group.Items.Add(new MonthlyFundingItemDto
+                {
+                    Kind = "Obligation",
+                    Name = rt.Description,
+                    FrequencyLabel = FrequencyLabel(rt.Frequency, rt.CustomDays, exactCount),
+                    PerOccurrenceAmount = rt.Amount,
+                    MonthlyEquivalent = monthly
+                });
+            }
+        }
+
+        // Unlinked loans with DesignatedPayingAccountId + EmiAmount
+        foreach (var loan in accounts.Where(a => a.AccountCategory?.AccountType == AccountType.Loan
+                                                 && a.Balance != 0
+                                                 && !coveredLoanIds.Contains(a.Id)
+                                                 && a.LoanDetails?.EmiAmount is > 0
+                                                 && a.LoanDetails.DesignatedPayingAccountId.HasValue))
+        {
+            var payingId = loan.LoanDetails!.DesignatedPayingAccountId!.Value;
+            var group = GetGroup(payingId);
+            if (group == null) continue;
+
+            var emi = loan.LoanDetails.EmiAmount!.Value;
+            group.Items.Add(new MonthlyFundingItemDto
+            {
+                Kind = "Loan EMI",
+                Name = loan.Name,
+                FrequencyLabel = "Monthly",
+                PerOccurrenceAmount = emi,
+                MonthlyEquivalent = emi,
+                DestinationDetail = $"Send to {group.AccountName} for {loan.Name}"
+            });
+        }
+
+        var result = byAccount.Values.ToList();
+        foreach (var g in result)
+        {
+            g.TotalMonthlyNeeded = Math.Round(g.Items.Sum(i => i.MonthlyEquivalent), 2);
+            g.Shortfall = Math.Round(Math.Max(0, g.TotalMonthlyNeeded - g.CurrentBalance), 2);
+        }
+
+        return Result.Success(result.OrderByDescending(g => g.TotalMonthlyNeeded).ToList());
+    }
+
     public async Task<Result<List<RitualRecommendationStepDto>>> GetRecommendationsAsync(string userId, int? sourceAccountId = null)
     {
         var recommendations = new List<RitualRecommendationStepDto>();
@@ -137,27 +328,37 @@ public class RitualService : IRitualService
 
         var accountMap = accounts.ToDictionary(a => a.Id);
 
-        // 1. Active SIPs / Investment recurring transfers
         var recurring = await _context.RecurringTransactions.AsNoTracking()
-            .Where(r => r.UserId == userId && !r.IsDeleted && r.IsActive && r.Type == TransactionType.Expense)
+            .Where(r => r.UserId == userId && !r.IsDeleted && r.IsActive
+                        && (r.Type == TransactionType.Expense || r.LinkedInvestmentAccountId != null || r.LinkedLoanAccountId != null))
             .ToListAsync();
 
+        var today = DateTime.UtcNow.Date;
+        // 1. Active SIPs (pre-calculated for the current calendar month)
         foreach (var sip in recurring.Where(r => r.LinkedInvestmentAccountId.HasValue))
         {
             if (!accountMap.TryGetValue(sip.LinkedInvestmentAccountId!.Value, out var invAcc)) continue;
-            if (sourceAccountId.HasValue && invAcc.Id == sourceAccountId.Value) continue;
+            var (monthlyAmt, exactCount) = CalculateMonthlyFunding(sip, today);
+            if (monthlyAmt <= 0) continue;
+
+            // If SIP debits from a different bank account than sourceAccountId, fund that bank account; otherwise transfer to investment directly.
+            var targetId = sip.AccountId != sourceAccountId && accountMap.ContainsKey(sip.AccountId)
+                ? sip.AccountId
+                : invAcc.Id;
+            var targetName = accountMap[targetId].Name;
+
             recommendations.Add(new RitualRecommendationStepDto
             {
                 Category = "MF / SIP",
                 StepType = RitualStepType.Transfer,
-                TargetAccountId = invAcc.Id,
-                TargetAccountName = invAcc.Name,
-                SuggestedAmount = sip.Amount,
-                Reason = $"SIP: {sip.Description}"
+                TargetAccountId = targetId,
+                TargetAccountName = targetName,
+                SuggestedAmount = monthlyAmt,
+                Reason = $"{sip.Description} ({FrequencyLabel(sip.Frequency, sip.CustomDays, exactCount)} → {invAcc.Name})"
             });
         }
 
-        // 2. Loan EMIs with a designated paying account different from source
+        // 2. Loan EMIs with DesignatedPayingAccountId
         foreach (var loan in accounts.Where(a => a.AccountCategory?.AccountType == AccountType.Loan && a.LoanDetails?.EmiAmount is > 0))
         {
             var payingId = loan.LoanDetails!.DesignatedPayingAccountId;
@@ -165,43 +366,17 @@ public class RitualService : IRitualService
             {
                 recommendations.Add(new RitualRecommendationStepDto
                 {
-                    Category = "Obligation",
+                    Category = "Loan EMI",
                     StepType = RitualStepType.Transfer,
                     TargetAccountId = payAcc.Id,
                     TargetAccountName = payAcc.Name,
                     SuggestedAmount = loan.LoanDetails.EmiAmount!.Value,
-                    Reason = $"Cover EMI for {loan.Name}"
+                    Reason = $"Loan EMI for {loan.Name} → send to {payAcc.Name}"
                 });
             }
         }
 
-        // 3. Savings Buckets (e.g. Emergency Fund) on source or bank accounts
-        var buckets = await _context.SavingsBuckets.AsNoTracking()
-            .Include(b => b.Account)
-            .Where(b => b.UserId == userId && !b.IsDeleted && !b.Account.IsDeleted)
-            .OrderBy(b => b.Name)
-            .ToListAsync();
-
-        foreach (var bucket in buckets.Take(3))
-        {
-            var suggested = bucket.TargetAmount.HasValue && bucket.TargetAmount.Value > bucket.AllocatedAmount
-                ? Math.Min(10000m, Math.Round((bucket.TargetAmount.Value - bucket.AllocatedAmount) / 6m, 0))
-                : 5000m;
-            if (suggested <= 0) suggested = 2000m;
-            recommendations.Add(new RitualRecommendationStepDto
-            {
-                Category = "Emergency / Bucket",
-                StepType = RitualStepType.SavingsBucket,
-                TargetBucketId = bucket.Id,
-                TargetBucketName = $"{bucket.Name} ({bucket.Account.Name})",
-                SuggestedAmount = suggested,
-                Reason = bucket.TargetAmount.HasValue
-                    ? $"Target {bucket.TargetAmount.Value:N0} (saved {bucket.AllocatedAmount:N0})"
-                    : $"Set aside into {bucket.Name}"
-            });
-        }
-
-        // 4. Goals linked to an account
+        // 3. Goals linked to an account
         var goals = await _context.Goals.AsNoTracking()
             .Where(g => g.UserId == userId && !g.IsDeleted && g.LinkedAccountId.HasValue)
             .ToListAsync();
@@ -230,19 +405,18 @@ public class RitualService : IRitualService
     public async Task<Result<ExecuteMoneyRitualResultDto>> ExecuteRitualAsync(string userId, int ritualId, ExecuteMoneyRitualDto dto)
     {
         var ritual = await _context.MoneyRituals
-            .Include(r => r.Steps.Where(s => !s.IsDeleted))
-                .ThenInclude(s => s.TargetAccount)
-            .Include(r => r.Steps.Where(s => !s.IsDeleted))
-                .ThenInclude(s => s.TargetBucket)
+            .Include(r => r.Steps.Where(s => !s.IsDeleted)).ThenInclude(s => s.SourceAccount)
+            .Include(r => r.Steps.Where(s => !s.IsDeleted)).ThenInclude(s => s.TargetAccount)
+            .Include(r => r.Steps.Where(s => !s.IsDeleted)).ThenInclude(s => s.TargetBucket)
             .FirstOrDefaultAsync(r => r.Id == ritualId && r.UserId == userId && !r.IsDeleted);
 
         if (ritual == null)
             return Result.Failure<ExecuteMoneyRitualResultDto>(new Error("Ritual.NotFound", "Ritual not found."));
 
-        var sourceId = dto.SourceAccountId ?? ritual.SourceAccountId;
+        var fallbackSourceId = dto.SourceAccountId ?? ritual.SourceAccountId;
         var triggerAmt = dto.TriggerAmount ?? ritual.DefaultAmount ?? 0m;
         var date = (dto.Date ?? DateTime.UtcNow).EnsureUtc();
-        var overrides = dto.StepOverrides?.ToDictionary(o => o.StepId, o => o.Amount) ?? new Dictionary<int, decimal>();
+        var overrides = dto.StepOverrides?.ToDictionary(o => o.StepId) ?? new Dictionary<int, ExecuteRitualStepOverrideDto>();
 
         var result = new ExecuteMoneyRitualResultDto
         {
@@ -253,10 +427,12 @@ public class RitualService : IRitualService
         var db = (DbContext)_context;
         await using var tx = await db.Database.BeginTransactionAsync();
 
-        foreach (var step in ritual.Steps.Where(s => !s.IsDeleted).OrderBy(s => s.SortOrder))
+        var stepFilter = dto.StepIds is { Count: > 0 } ? dto.StepIds.ToHashSet() : null;
+        foreach (var step in ritual.Steps.Where(s => !s.IsDeleted && (stepFilter == null || stepFilter.Contains(s.Id))).OrderBy(s => s.SortOrder))
         {
-            decimal amount = overrides.TryGetValue(step.Id, out var ov)
-                ? ov
+            var ov = overrides.GetValueOrDefault(step.Id);
+            decimal amount = ov != null
+                ? ov.Amount
                 : step.AllocationMode == RitualAllocationMode.PercentOfTrigger
                     ? Math.Round(triggerAmt * (step.AmountOrPercent / 100m), 2)
                     : step.AmountOrPercent;
@@ -265,10 +441,11 @@ public class RitualService : IRitualService
 
             if (step.StepType == RitualStepType.Transfer)
             {
-                if (!sourceId.HasValue || !step.TargetAccountId.HasValue)
+                var stepSourceId = ov?.SourceAccountId ?? step.SourceAccountId ?? fallbackSourceId;
+                if (!stepSourceId.HasValue || !step.TargetAccountId.HasValue)
                     return Result.Failure<ExecuteMoneyRitualResultDto>(new Error("Ritual.MissingAccount", "Select both a source and destination account for transfer steps."));
 
-                var transferRes = await _transactions.CreateTransferAsync(userId, sourceId.Value, new CreateTransferDto
+                var transferRes = await _transactions.CreateTransferAsync(userId, stepSourceId.Value, new CreateTransferDto
                 {
                     DestinationAccountId = step.TargetAccountId.Value,
                     Amount = amount,
@@ -332,6 +509,8 @@ public class RitualService : IRitualService
                 Id = s.Id,
                 SortOrder = s.SortOrder,
                 StepType = s.StepType,
+                SourceAccountId = s.SourceAccountId,
+                SourceAccountName = s.SourceAccount?.Name,
                 TargetAccountId = s.TargetAccountId,
                 TargetAccountName = s.TargetAccount?.Name,
                 TargetBucketId = s.TargetBucketId,

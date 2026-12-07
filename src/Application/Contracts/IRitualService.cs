@@ -9,5 +9,6 @@ public interface IRitualService
     Task<Result<MoneyRitualDto>> UpsertRitualAsync(string userId, UpsertMoneyRitualDto dto);
     Task<Result<bool>> DeleteRitualAsync(string userId, int id);
     Task<Result<List<RitualRecommendationStepDto>>> GetRecommendationsAsync(string userId, int? sourceAccountId = null);
+    Task<Result<List<MonthlyAccountFundingDto>>> GetMonthlyFundingGuideAsync(string userId);
     Task<Result<ExecuteMoneyRitualResultDto>> ExecuteRitualAsync(string userId, int ritualId, ExecuteMoneyRitualDto dto);
 }

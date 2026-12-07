@@ -22,6 +22,10 @@ public class RitualsController : BaseController
     public async Task<IActionResult> GetRecommendations([FromQuery] int? sourceAccountId = null)
         => HandleResult(await _service.GetRecommendationsAsync(UserId, sourceAccountId));
 
+    [HttpGet("funding-guide")]
+    public async Task<IActionResult> GetMonthlyFundingGuide()
+        => HandleResult(await _service.GetMonthlyFundingGuideAsync(UserId));
+
     [HttpPost("upsert")]
     public async Task<IActionResult> Upsert([FromBody] UpsertMoneyRitualDto dto)
         => HandleResult(await _service.UpsertRitualAsync(UserId, dto));

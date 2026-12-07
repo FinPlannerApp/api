@@ -35,6 +35,8 @@ public class MoneyRitualStep : BaseEntity
     public MoneyRitual Ritual { get; set; } = null!;
     public int SortOrder { get; set; }
     public RitualStepType StepType { get; set; } = RitualStepType.Transfer;
+    public int? SourceAccountId { get; set; }
+    public Account? SourceAccount { get; set; }
     public int? TargetAccountId { get; set; }
     public Account? TargetAccount { get; set; }
     public int? TargetBucketId { get; set; }

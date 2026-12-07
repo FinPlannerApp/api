@@ -987,6 +987,11 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>, IApplica
         {
             e.ToTable("MoneyRitualSteps", "accounts");
             e.Property(s => s.Description).HasMaxLength(200);
+            e.HasOne(s => s.SourceAccount)
+                .WithMany()
+                .HasForeignKey(s => s.SourceAccountId)
+                .IsRequired(false)
+                .OnDelete(DeleteBehavior.SetNull);
             e.HasOne(s => s.TargetAccount)
                 .WithMany()
                 .HasForeignKey(s => s.TargetAccountId)
