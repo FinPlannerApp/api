@@ -14,6 +14,18 @@ public enum RitualAllocationMode
     PercentOfTrigger = 1
 }
 
+public enum RitualStepCondition
+{
+    Always = 0,
+    TopUpToMinBalance = 1,
+    CoverMonthlyShortfall = 2,
+    PayCreditCardDue = 3,
+    CapAtTarget = 4,
+    SweepSourceAboveFloor = 5,
+    SourceMinBalanceGuard = 6,
+    RemainderOfTrigger = 7
+}
+
 public class MoneyRitual : BaseEntity
 {
     public required string UserId { get; set; }
@@ -43,5 +55,7 @@ public class MoneyRitualStep : BaseEntity
     public SavingsBucket? TargetBucket { get; set; }
     public RitualAllocationMode AllocationMode { get; set; } = RitualAllocationMode.FixedAmount;
     public decimal AmountOrPercent { get; set; }
+    public RitualStepCondition ConditionType { get; set; } = RitualStepCondition.Always;
+    public decimal? ConditionThreshold { get; set; }
     public string? Description { get; set; }
 }

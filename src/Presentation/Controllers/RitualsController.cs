@@ -34,6 +34,10 @@ public class RitualsController : BaseController
     public async Task<IActionResult> Delete(int id)
         => HandleResult(await _service.DeleteRitualAsync(UserId, id));
 
+    [HttpPost("{id}/preview")]
+    public async Task<IActionResult> Preview(int id, [FromBody] PreviewRitualRequestDto? dto)
+        => HandleResult(await _service.PreviewRitualAsync(UserId, id, dto ?? new PreviewRitualRequestDto()));
+
     [HttpPost("{id}/execute")]
     public async Task<IActionResult> Execute(int id, [FromBody] ExecuteMoneyRitualDto? dto)
         => HandleResult(await _service.ExecuteRitualAsync(UserId, id, dto ?? new ExecuteMoneyRitualDto()));

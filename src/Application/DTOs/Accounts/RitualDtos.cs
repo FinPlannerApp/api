@@ -15,6 +15,8 @@ public class MoneyRitualStepDto
     public string? TargetBucketName { get; set; }
     public RitualAllocationMode AllocationMode { get; set; }
     public decimal AmountOrPercent { get; set; }
+    public RitualStepCondition ConditionType { get; set; }
+    public decimal? ConditionThreshold { get; set; }
     public string? Description { get; set; }
 }
 
@@ -40,6 +42,8 @@ public class UpsertMoneyRitualStepDto
     public int? TargetBucketId { get; set; }
     public RitualAllocationMode AllocationMode { get; set; } = RitualAllocationMode.FixedAmount;
     public decimal AmountOrPercent { get; set; }
+    public RitualStepCondition ConditionType { get; set; } = RitualStepCondition.Always;
+    public decimal? ConditionThreshold { get; set; }
     public string? Description { get; set; }
 }
 
@@ -112,4 +116,30 @@ public class MonthlyAccountFundingDto
     public decimal TotalMonthlyNeeded { get; set; }
     public decimal Shortfall { get; set; }
     public List<MonthlyFundingItemDto> Items { get; set; } = new();
+}
+
+public class PreviewRitualRequestDto
+{
+    public int? SourceAccountId { get; set; }
+    public decimal? TriggerAmount { get; set; }
+}
+
+public class PreviewRitualStepDto
+{
+    public int StepId { get; set; }
+    public int? SourceAccountId { get; set; }
+    public decimal SuggestedAmount { get; set; }
+    public bool IsSkipped { get; set; }
+    public string Reason { get; set; } = string.Empty;
+    public decimal SourceBalanceBefore { get; set; }
+    public decimal SourceBalanceAfter { get; set; }
+    public bool InsufficientSource { get; set; }
+}
+
+public class PreviewRitualResultDto
+{
+    public int RitualId { get; set; }
+    public bool AlreadyRunThisMonth { get; set; }
+    public DateTime? LastRunAt { get; set; }
+    public List<PreviewRitualStepDto> Steps { get; set; } = new();
 }

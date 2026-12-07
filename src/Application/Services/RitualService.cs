@@ -162,7 +162,7 @@ public class RitualService : IRitualService
         int order = 0;
         foreach (var s in dto.Steps)
         {
-            if (s.AmountOrPercent <= 0) continue;
+            if (s.ConditionType == RitualStepCondition.Always && s.AmountOrPercent <= 0) continue;
             ritual.Steps.Add(new MoneyRitualStep
             {
                 SortOrder = order++,
@@ -171,7 +171,9 @@ public class RitualService : IRitualService
                 TargetAccountId = s.StepType == RitualStepType.Transfer ? s.TargetAccountId : null,
                 TargetBucketId = s.StepType == RitualStepType.SavingsBucket ? s.TargetBucketId : null,
                 AllocationMode = s.AllocationMode,
-                AmountOrPercent = Math.Round(s.AmountOrPercent, 2),
+                AmountOrPercent = Math.Round(Math.Max(0, s.AmountOrPercent), 2),
+                ConditionType = s.ConditionType,
+                ConditionThreshold = s.ConditionThreshold.HasValue ? Math.Round(Math.Max(0, s.ConditionThreshold.Value), 2) : null,
                 Description = string.IsNullOrWhiteSpace(s.Description) ? null : s.Description.Trim()
             });
         }
@@ -402,6 +404,165 @@ public class RitualService : IRitualService
         return Result.Success(recommendations);
     }
 
+    private async Task<List<PreviewRitualStepDto>> EvaluateStepsAsync(
+        string userId,
+        MoneyRitual ritual,
+        int? fallbackSourceId,
+        decimal triggerAmt)
+    {
+        var accounts = await _context.Accounts.AsNoTracking()
+            .Where(a => a.UserId == userId && !a.IsDeleted && !a.IsArchived)
+            .Select(a => new { a.Id, a.Balance })
+            .ToListAsync();
+
+        var virtualBalances = accounts.ToDictionary(a => a.Id, a => a.Balance);
+
+        var needsMonthlyGuide = ritual.Steps.Any(s => !s.IsDeleted && s.ConditionType == RitualStepCondition.CoverMonthlyShortfall);
+        Dictionary<int, decimal> monthlyNeededMap = new();
+        if (needsMonthlyGuide)
+        {
+            var guide = await GetMonthlyFundingGuideAsync(userId);
+            if (guide.IsSuccess && guide.Value != null)
+                monthlyNeededMap = guide.Value.ToDictionary(x => x.AccountId, x => x.TotalMonthlyNeeded);
+        }
+
+        var previews = new List<PreviewRitualStepDto>();
+        decimal movedSoFar = 0m;
+
+        foreach (var step in ritual.Steps.Where(s => !s.IsDeleted).OrderBy(s => s.SortOrder))
+        {
+            var stepSourceId = step.SourceAccountId ?? fallbackSourceId;
+            var sourceBalBefore = stepSourceId.HasValue && virtualBalances.TryGetValue(stepSourceId.Value, out var sb) ? sb : 0m;
+            var targetBalBefore = step.TargetAccountId.HasValue && virtualBalances.TryGetValue(step.TargetAccountId.Value, out var tb) ? tb : 0m;
+            var baseAmt = step.AllocationMode == RitualAllocationMode.PercentOfTrigger
+                ? Math.Round(triggerAmt * (step.AmountOrPercent / 100m), 2)
+                : step.AmountOrPercent;
+            var threshold = step.ConditionThreshold ?? 0m;
+
+            decimal amt;
+            string reason;
+
+            switch (step.ConditionType)
+            {
+                case RitualStepCondition.TopUpToMinBalance:
+                {
+                    var gap = Math.Max(0m, threshold - targetBalBefore);
+                    amt = Math.Round(gap, 2);
+                    reason = gap > 0
+                        ? $"Target ₹{targetBalBefore:N0} < Min ₹{threshold:N0} → top up ₹{amt:N0}"
+                        : $"Skipped (Target ₹{targetBalBefore:N0} ≥ Min ₹{threshold:N0})";
+                    break;
+                }
+                case RitualStepCondition.CoverMonthlyShortfall:
+                {
+                    var needed = step.TargetAccountId.HasValue && monthlyNeededMap.TryGetValue(step.TargetAccountId.Value, out var mn) ? mn : 0m;
+                    var gap = Math.Max(0m, needed - targetBalBefore);
+                    amt = Math.Round(gap, 2);
+                    reason = needed <= 0
+                        ? "No active SIP/EMI/obligations on target"
+                        : gap > 0
+                            ? $"Monthly need ₹{needed:N0} (bal ₹{targetBalBefore:N0}) → top up ₹{amt:N0}"
+                            : $"Skipped (Covered: bal ₹{targetBalBefore:N0} ≥ need ₹{needed:N0})";
+                    break;
+                }
+                case RitualStepCondition.PayCreditCardDue:
+                {
+                    var due = targetBalBefore < 0 ? Math.Abs(targetBalBefore) : 0m;
+                    amt = Math.Round(due, 2);
+                    reason = due > 0 ? $"Card outstanding ₹{due:N0}" : "Skipped (₹0 due)";
+                    break;
+                }
+                case RitualStepCondition.CapAtTarget:
+                {
+                    var gap = Math.Max(0m, threshold - targetBalBefore);
+                    amt = Math.Round(Math.Min(baseAmt, gap), 2);
+                    reason = gap > 0
+                        ? $"Target ₹{threshold:N0} (gap ₹{gap:N0}) → ₹{amt:N0}"
+                        : $"Skipped (Target ₹{threshold:N0} reached)";
+                    break;
+                }
+                case RitualStepCondition.SweepSourceAboveFloor:
+                {
+                    var surplus = Math.Max(0m, sourceBalBefore - threshold);
+                    amt = Math.Round(surplus, 2);
+                    reason = surplus > 0
+                        ? $"Sweep source above ₹{threshold:N0} (bal ₹{sourceBalBefore:N0})"
+                        : $"Skipped (Source ₹{sourceBalBefore:N0} ≤ floor ₹{threshold:N0})";
+                    break;
+                }
+                case RitualStepCondition.SourceMinBalanceGuard:
+                {
+                    amt = sourceBalBefore >= threshold ? baseAmt : 0m;
+                    reason = sourceBalBefore >= threshold
+                        ? $"Source ₹{sourceBalBefore:N0} ≥ ₹{threshold:N0}"
+                        : $"Skipped (Source ₹{sourceBalBefore:N0} < ₹{threshold:N0})";
+                    break;
+                }
+                case RitualStepCondition.RemainderOfTrigger:
+                {
+                    var rem = Math.Max(0m, triggerAmt - movedSoFar);
+                    amt = Math.Round(rem, 2);
+                    reason = rem > 0 ? $"Remainder of ₹{triggerAmt:N0} trigger" : "Skipped (₹0 remaining)";
+                    break;
+                }
+                default:
+                    amt = baseAmt;
+                    reason = string.Empty;
+                    break;
+            }
+
+            if (amt > 0)
+            {
+                if (stepSourceId.HasValue && virtualBalances.ContainsKey(stepSourceId.Value))
+                    virtualBalances[stepSourceId.Value] -= amt;
+                if (step.TargetAccountId.HasValue && virtualBalances.ContainsKey(step.TargetAccountId.Value))
+                    virtualBalances[step.TargetAccountId.Value] += amt;
+                movedSoFar += amt;
+            }
+
+            var sourceBalAfter = stepSourceId.HasValue && virtualBalances.TryGetValue(stepSourceId.Value, out var sa)
+                ? sa
+                : sourceBalBefore - amt;
+
+            previews.Add(new PreviewRitualStepDto
+            {
+                StepId = step.Id,
+                SourceAccountId = stepSourceId,
+                SuggestedAmount = amt,
+                IsSkipped = amt <= 0,
+                Reason = reason,
+                SourceBalanceBefore = sourceBalBefore,
+                SourceBalanceAfter = sourceBalAfter,
+                InsufficientSource = amt > 0 && stepSourceId.HasValue && sourceBalAfter < 0
+            });
+        }
+
+        return previews;
+    }
+
+    public async Task<Result<PreviewRitualResultDto>> PreviewRitualAsync(string userId, int ritualId, PreviewRitualRequestDto dto)
+    {
+        var ritual = await _context.MoneyRituals.AsNoTracking()
+            .Include(r => r.Steps.Where(s => !s.IsDeleted))
+            .FirstOrDefaultAsync(r => r.Id == ritualId && r.UserId == userId && !r.IsDeleted);
+
+        if (ritual == null)
+            return Result.Failure<PreviewRitualResultDto>(new Error("Ritual.NotFound", "Ritual not found."));
+
+        var fallbackSourceId = dto.SourceAccountId ?? ritual.SourceAccountId;
+        var triggerAmt = dto.TriggerAmount ?? ritual.DefaultAmount ?? 0m;
+        var steps = await EvaluateStepsAsync(userId, ritual, fallbackSourceId, triggerAmt);
+        var now = DateTime.UtcNow;
+
+        return Result.Success(new PreviewRitualResultDto
+        {
+            RitualId = ritual.Id,
+            AlreadyRunThisMonth = ritual.LastRunAt.HasValue && ritual.LastRunAt.Value.Year == now.Year && ritual.LastRunAt.Value.Month == now.Month,
+            LastRunAt = ritual.LastRunAt,
+            Steps = steps
+        });
+    }
+
     public async Task<Result<ExecuteMoneyRitualResultDto>> ExecuteRitualAsync(string userId, int ritualId, ExecuteMoneyRitualDto dto)
     {
         var ritual = await _context.MoneyRituals
@@ -417,6 +578,7 @@ public class RitualService : IRitualService
         var triggerAmt = dto.TriggerAmount ?? ritual.DefaultAmount ?? 0m;
         var date = (dto.Date ?? DateTime.UtcNow).EnsureUtc();
         var overrides = dto.StepOverrides?.ToDictionary(o => o.StepId) ?? new Dictionary<int, ExecuteRitualStepOverrideDto>();
+        var evaluated = (await EvaluateStepsAsync(userId, ritual, fallbackSourceId, triggerAmt)).ToDictionary(p => p.StepId);
 
         var result = new ExecuteMoneyRitualResultDto
         {
@@ -433,9 +595,11 @@ public class RitualService : IRitualService
             var ov = overrides.GetValueOrDefault(step.Id);
             decimal amount = ov != null
                 ? ov.Amount
-                : step.AllocationMode == RitualAllocationMode.PercentOfTrigger
-                    ? Math.Round(triggerAmt * (step.AmountOrPercent / 100m), 2)
-                    : step.AmountOrPercent;
+                : evaluated.TryGetValue(step.Id, out var prev)
+                    ? prev.SuggestedAmount
+                    : step.AllocationMode == RitualAllocationMode.PercentOfTrigger
+                        ? Math.Round(triggerAmt * (step.AmountOrPercent / 100m), 2)
+                        : step.AmountOrPercent;
 
             if (amount <= 0) continue;
 
@@ -517,6 +681,8 @@ public class RitualService : IRitualService
                 TargetBucketName = s.TargetBucket?.Name,
                 AllocationMode = s.AllocationMode,
                 AmountOrPercent = s.AmountOrPercent,
+                ConditionType = s.ConditionType,
+                ConditionThreshold = s.ConditionThreshold,
                 Description = s.Description
             })
             .ToList()
