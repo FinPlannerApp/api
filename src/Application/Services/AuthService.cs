@@ -4,6 +4,7 @@ using Application.DTOs.Auth;
 using Domain.Entities;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
@@ -24,8 +25,10 @@ public class AuthService : IAuthService
     private readonly Lazy<IConnectionMultiplexer> _redis;
     private readonly IEmailService _emailService;
     private readonly SessionSecuritySettings _sessionSettings;
+    private readonly IMemoryCache? _memoryCache;
+    private readonly CacheSettings _cacheSettings;
 
-    public AuthService(UserManager<ApplicationUser> userManager, IOptions<JwtSettings> jwtOptions, ILogger<AuthService> logger, Lazy<IConnectionMultiplexer> redis, IEmailService emailService, IOptions<SessionSecuritySettings> sessionOptions)
+    public AuthService(UserManager<ApplicationUser> userManager, IOptions<JwtSettings> jwtOptions, ILogger<AuthService> logger, Lazy<IConnectionMultiplexer> redis, IEmailService emailService, IOptions<SessionSecuritySettings> sessionOptions, IMemoryCache? memoryCache = null, IOptions<CacheSettings>? cacheOptions = null)
     {
         _userManager = userManager;
         _jwtSettings = jwtOptions.Value;
@@ -33,7 +36,18 @@ public class AuthService : IAuthService
         _logger = logger;
         _redis = redis;
         _emailService = emailService;
+        _memoryCache = memoryCache;
+        _cacheSettings = cacheOptions?.Value ?? new CacheSettings();
     }
+
+    private void EvictSessionCache(string userId, string? sessionId)
+    {
+        if (_memoryCache is not null && !string.IsNullOrEmpty(sessionId))
+            _memoryCache.Remove($"session-live:{userId}:{sessionId}");
+    }
+
+    private void EvictSecurityStatusCache(string userId)
+        => _memoryCache?.Remove($"sec-status:{userId}");
 
     // ── OTP storage: only a keyed hash of each code is ever kept in Redis ─────────────
     // A Redis dump, log or support screenshot can no longer reveal a live code. The hash is an
@@ -294,7 +308,7 @@ public class AuthService : IAuthService
             rt.ExpiresUtc <= DateTime.UtcNow ||
             (rt.RevokedUtc != null && rt.RevokedUtc < DateTime.UtcNow - RevokedTokenRetention));
 
-    private static void RevokeSessionTokens(ApplicationUser user, string sessionId, string ipAddress)
+    private void RevokeSessionTokens(ApplicationUser user, string sessionId, string ipAddress)
     {
         foreach (var t in user.RefreshTokens.Where(t => t.SessionId == sessionId && t.RevokedUtc == null))
         {
@@ -303,6 +317,7 @@ public class AuthService : IAuthService
         }
         if (user.CurrentSessionId == sessionId)
             user.CurrentSessionId = null;
+        EvictSessionCache(user.Id, sessionId);
     }
 
     public async Task<Result<LoginResponseDto>> LoginAsync(LoginUserDto dto, string ipAddress, string userAgent, string deviceId)
@@ -1061,7 +1076,10 @@ public class AuthService : IAuthService
             // An email change signs every device out: whoever held a stolen session loses it.
             var withTokens = await _userManager.Users.Include(u => u.RefreshTokens).FirstAsync(u => u.Id == userId);
             foreach (var t in withTokens.RefreshTokens.Where(t => t.RevokedUtc == null))
+            {
                 t.RevokedUtc = DateTime.UtcNow;
+                EvictSessionCache(userId, t.SessionId);
+            }
             withTokens.CurrentSessionId = null;
             await UpdateUserWithConcurrencyRetryAsync(withTokens);
         }
@@ -1164,13 +1182,21 @@ public class AuthService : IAuthService
 
     public async Task<Result<SecurityStatusDto>> GetSecurityStatusAsync(string userId)
     {
-        var user = await _userManager.FindByIdAsync(userId);
+        var cacheKey = $"sec-status:{userId}";
+        if (_memoryCache is not null && _memoryCache.TryGetValue(cacheKey, out SecurityStatusDto? cached) && cached is not null)
+            return Result.Success(cached);
+
+        var user = await _userManager.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == userId);
         if (user == null) return Result.Failure<SecurityStatusDto>(new Error("Auth.NotFound", "User not found."));
-        return Result.Success(new SecurityStatusDto
+        var dto = new SecurityStatusDto
         {
             HasPasscode = !string.IsNullOrEmpty(user.SecurityPasscodeHash),
-            TwoFactorEnabled = user.TwoFactorEnabled
-        });
+            TwoFactorEnabled = user.TwoFactorEnabled,
+            LastSeenReleaseId = user.LastSeenReleaseId,
+            SecurityPromptDismissed = user.SecurityPromptDismissed
+        };
+        _memoryCache?.Set(cacheKey, dto, _cacheSettings.CreateReadEntryOptions());
+        return Result.Success(dto);
     }
 
     public async Task<Result<bool>> SetPasscodeAsync(string userId, SetPasscodeDto dto)
@@ -1186,6 +1212,7 @@ public class AuthService : IAuthService
 
         user.SecurityPasscodeHash = _userManager.PasswordHasher.HashPassword(user, code);
         var res = await UpdateUserWithConcurrencyRetryAsync(user);
+        if (res.Succeeded) EvictSecurityStatusCache(userId);
         return res.Succeeded
             ? Result.Success(true)
             : Result.Failure<bool>(new Error("Auth.PasscodeSaveFailed", "Could not save passcode."));
@@ -1200,6 +1227,7 @@ public class AuthService : IAuthService
 
         user.SecurityPasscodeHash = null;
         var res = await UpdateUserWithConcurrencyRetryAsync(user);
+        if (res.Succeeded) EvictSecurityStatusCache(userId);
         return res.Succeeded
             ? Result.Success(true)
             : Result.Failure<bool>(new Error("Auth.PasscodeRemoveFailed", "Could not remove passcode."));
@@ -1234,6 +1262,7 @@ public class AuthService : IAuthService
             return Result.Failure<bool>(new Error("Auth.InvalidTotp", "Invalid 6-digit authenticator code."));
 
         await _userManager.SetTwoFactorEnabledAsync(user, true);
+        EvictSecurityStatusCache(userId);
         return Result.Success(true);
     }
 
@@ -1246,7 +1275,40 @@ public class AuthService : IAuthService
 
         await _userManager.SetTwoFactorEnabledAsync(user, false);
         await _userManager.ResetAuthenticatorKeyAsync(user);
+        EvictSecurityStatusCache(userId);
         return Result.Success(true);
+    }
+
+    public async Task<Result<bool>> MarkReleaseSeenAsync(string userId, int releaseId)
+    {
+        if (releaseId <= 0) return Result.Success(false);
+        var user = await _userManager.FindByIdAsync(userId);
+        if (user == null) return Result.Failure<bool>(new Error("Auth.NotFound", "User not found."));
+
+        if (user.LastSeenReleaseId.HasValue && user.LastSeenReleaseId.Value >= releaseId)
+            return Result.Success(true);
+
+        user.LastSeenReleaseId = releaseId;
+        var res = await UpdateUserWithConcurrencyRetryAsync(user);
+        if (res.Succeeded) EvictSecurityStatusCache(userId);
+        return res.Succeeded
+            ? Result.Success(true)
+            : Result.Failure<bool>(new Error("Auth.SeenReleaseFailed", "Could not save seen release."));
+    }
+
+    public async Task<Result<bool>> DismissSecurityPromptAsync(string userId)
+    {
+        var user = await _userManager.FindByIdAsync(userId);
+        if (user == null) return Result.Failure<bool>(new Error("Auth.NotFound", "User not found."));
+
+        if (user.SecurityPromptDismissed) return Result.Success(true);
+
+        user.SecurityPromptDismissed = true;
+        var res = await UpdateUserWithConcurrencyRetryAsync(user);
+        if (res.Succeeded) EvictSecurityStatusCache(userId);
+        return res.Succeeded
+            ? Result.Success(true)
+            : Result.Failure<bool>(new Error("Auth.DismissFailed", "Could not update preference."));
     }
 
     private string SignStepUp(string userId, long expUnix)

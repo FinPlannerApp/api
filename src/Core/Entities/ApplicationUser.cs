@@ -27,6 +27,12 @@ public class ApplicationUser : IdentityUser, IAuditable
     /// <summary>Optional PBKDF2-hashed 4-8 digit passcode for step-up verification (e.g. revealing masked account numbers).</summary>
     public string? SecurityPasscodeHash { get; set; }
 
+    /// <summary>Highest ReleaseNote.Id the user has already dismissed in "What's new".</summary>
+    public int? LastSeenReleaseId { get; set; }
+
+    /// <summary>True when the user chose "Don't ask again" on the TOTP/Passcode setup prompt.</summary>
+    public bool SecurityPromptDismissed { get; set; }
+
     public List<RefreshToken> RefreshTokens { get; set; } = new();
     public List<UserDevice> Devices { get; set; } = new();
 }

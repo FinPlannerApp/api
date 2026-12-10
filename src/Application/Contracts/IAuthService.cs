@@ -32,4 +32,6 @@ public interface IAuthService
     Task<Result<bool>> DisableTotpAsync(string userId, string currentPassword);
     Task<Result<StepUpTokenDto>> VerifyStepUpAsync(string userId, StepUpVerifyDto dto);
     Task<Result<bool>> ValidateStepUpTokenAsync(string userId, string? stepUpToken);
+    Task<Result<bool>> MarkReleaseSeenAsync(string userId, int releaseId);
+    Task<Result<bool>> DismissSecurityPromptAsync(string userId);
 }

@@ -4,6 +4,13 @@ public class SecurityStatusDto
 {
     public bool HasPasscode { get; set; }
     public bool TwoFactorEnabled { get; set; }
+    public int? LastSeenReleaseId { get; set; }
+    public bool SecurityPromptDismissed { get; set; }
+}
+
+public class MarkReleaseSeenDto
+{
+    public int ReleaseId { get; set; }
 }
 
 public class SetPasscodeDto

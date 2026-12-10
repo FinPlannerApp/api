@@ -289,7 +289,7 @@ public class AuthController : BaseController
     [HttpGet("security-status")]
     [Authorize]
     public async Task<IActionResult> GetSecurityStatus()
-        => HandleResult(await _authService.GetSecurityStatusAsync(UserId!));
+        => HandleResultWithETag(await _authService.GetSecurityStatusAsync(UserId!));
 
     [HttpPost("passcode")]
     [Authorize]
@@ -321,4 +321,14 @@ public class AuthController : BaseController
     [EnableRateLimiting("login")]
     public async Task<IActionResult> VerifyStepUp([FromBody] StepUpVerifyDto dto)
         => HandleResult(await _authService.VerifyStepUpAsync(UserId!, dto));
+
+    [HttpPost("seen-release")]
+    [Authorize]
+    public async Task<IActionResult> MarkReleaseSeen([FromBody] MarkReleaseSeenDto dto)
+        => HandleResult(await _authService.MarkReleaseSeenAsync(UserId!, dto.ReleaseId));
+
+    [HttpPost("security-prompt/dismiss")]
+    [Authorize]
+    public async Task<IActionResult> DismissSecurityPrompt()
+        => HandleResult(await _authService.DismissSecurityPromptAsync(UserId!));
 }

@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using Application.Contracts;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace Infrastructure.Persistence;
 
@@ -20,14 +21,26 @@ public sealed class DashboardCacheInvalidationInterceptor : SaveChangesIntercept
         "Transaction", "Account", "CreditCardDetails", "LoanDetails", "InvestmentDetails",
         "CreditCardPayment", "CreditCardBill", "RecurringTransaction",
         "Budget", "Subscription", "PaymentAppWalletLedgerEntry",
-        "AccountCategory", "TransactionCategory", "Goal", "SavingsBucket"
+        "AccountCategory", "TransactionCategory", "Goal", "SavingsBucket",
+        "Merchant", "MerchantAlias", "TransactionRule"
     };
 
     // One pending set per DbContext instance; the interceptor itself is a singleton.
     private readonly ConditionalWeakTable<DbContext, HashSet<string>> _pending = new();
     private readonly ICacheService _cache;
+    private readonly IMemoryCache? _memoryCache;
 
-    public DashboardCacheInvalidationInterceptor(ICacheService cache) => _cache = cache;
+    public DashboardCacheInvalidationInterceptor(ICacheService cache, IMemoryCache? memoryCache = null)
+    {
+        _cache = cache;
+        _memoryCache = memoryCache;
+    }
+
+    private void EvictUserReadCaches(string userId)
+    {
+        _memoryCache?.Remove($"hints:{userId}");
+        _memoryCache?.Remove($"merchants:all:{userId}");
+    }
 
     private void Collect(DbContext? context)
     {
@@ -84,7 +97,10 @@ public sealed class DashboardCacheInvalidationInterceptor : SaveChangesIntercept
         }
 
         foreach (var userId in users)
+        {
             await _cache.InvalidateDashboardAsync(userId);
+            EvictUserReadCaches(userId);
+        }
     }
 
     private async Task FlushDeferredAsync(DbContext? context)
@@ -93,7 +109,10 @@ public sealed class DashboardCacheInvalidationInterceptor : SaveChangesIntercept
             return;
         _deferred.Remove(context);
         foreach (var userId in users)
+        {
             await _cache.InvalidateDashboardAsync(userId);
+            EvictUserReadCaches(userId);
+        }
     }
 
     private void DropDeferred(DbContext? context)

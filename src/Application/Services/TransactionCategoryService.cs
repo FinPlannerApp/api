@@ -23,6 +23,7 @@ public class TransactionCategoryService : ICategoryService<TransactionCategoryDt
     public async Task<Result<PaginatedResult<TransactionCategoryDto>>> GetPagedAsync(string userId, QueryParameters queryParams)
     {
         var query = _context.TransactionCategories
+            .AsNoTracking()
             .Where(c => c.UserId == userId && !c.IsDeleted)
             .AsQueryable();
 
@@ -73,6 +74,7 @@ public class TransactionCategoryService : ICategoryService<TransactionCategoryDt
             return Result.Success(cached);
 
         var allCategories = await _context.TransactionCategories
+            .AsNoTracking()
             .Include(c => c.ParentCategory)
             .Where(c => c.UserId == userId && !c.IsDeleted)
             .ToListAsync();

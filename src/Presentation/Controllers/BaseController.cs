@@ -1,9 +1,13 @@
-﻿using Application;
+using Application;
 using Application.Common.Models;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Microsoft.Extensions.Options;
 
 namespace API.Controllers;
 
@@ -70,6 +74,35 @@ public abstract class BaseController : ControllerBase
         }
 
         return Ok(result);
+    }
+
+    /// <summary>
+    /// Serializes a successful result once, attaches a weak/strong ETag, and returns 304 Not Modified
+    /// when the client's If-None-Match header matches.
+    /// </summary>
+    protected IActionResult HandleResultWithETag<T>(Result<T> result)
+    {
+        if (!result.IsSuccess || result.Value is null)
+            return HandleResult(result);
+
+        var jsonOpts = HttpContext.RequestServices.GetService<IOptions<JsonOptions>>()?.Value?.JsonSerializerOptions
+                       ?? new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        var payload = ApiResult<object?>.Success(LimitList(result.Value));
+        var json = JsonSerializer.Serialize(payload, jsonOpts);
+        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(json)), 0, 12);
+        var etag = $"\"{hash}\"";
+
+        Response.Headers.ETag = etag;
+        Response.Headers.CacheControl = "private, no-cache";
+
+        var ifNoneMatch = Request.Headers.IfNoneMatch.ToString();
+        if (!string.IsNullOrEmpty(ifNoneMatch) &&
+            (ifNoneMatch == etag || ifNoneMatch == $"W/{etag}" || ifNoneMatch.Trim('"') == hash))
+        {
+            return StatusCode(StatusCodes.Status304NotModified);
+        }
+
+        return Content(json, "application/json", Encoding.UTF8);
     }
 
 }

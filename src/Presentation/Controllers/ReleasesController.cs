@@ -21,5 +21,5 @@ public class ReleasesController : BaseController
     [AllowAnonymous]
     [ResponseCache(Duration = 60, Location = ResponseCacheLocation.Any, VaryByQueryKeys = new[] { "afterId", "count" })]
     public async Task<IActionResult> GetRecent([FromQuery] int? afterId, [FromQuery] int count = 5)
-        => HandleResult(Result.Success(await _releases.GetRecentAsync(afterId, count)));
+        => HandleResultWithETag(Result.Success(await _releases.GetRecentAsync(afterId, count)));
 }

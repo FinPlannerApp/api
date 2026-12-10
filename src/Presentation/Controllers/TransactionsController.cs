@@ -54,6 +54,10 @@ public class TransactionsController : BaseController
     [HttpGet("tags")]
     public async Task<IActionResult> GetTags() => HandleResult(await _sender.Send(new GetTransactionTagsQuery(UserId)));
 
+    /// <summary>Learned description → category/merchant hints, active rules, and merchants for instant client-side auto-categorization.</summary>
+    [HttpGet("category-hints")]
+    public async Task<IActionResult> GetCategoryHints() => HandleResultWithETag(await _sender.Send(new GetCategoryHintsQuery(UserId)));
+
     /// <summary>Deleted transactions that can still be undone, with the effect of undoing each.</summary>
     [HttpGet("undoable")]
     public async Task<IActionResult> GetUndoable()

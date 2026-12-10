@@ -1,4 +1,4 @@
-﻿using Application;
+using Application;
 using Application.Contracts;
 using Application.DTOs;
 using Application.DTOs.Categories;
@@ -30,7 +30,7 @@ public class TransactionCategoriesController : BaseController
     public async Task<IActionResult> GetAll()
     {
         var result = await _transactionCategoryService.GetAllAsync(UserId!);
-        return HandleResult(result);
+        return HandleResultWithETag(result);
     }
 
     [HttpPost("upsert")]

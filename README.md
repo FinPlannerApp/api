@@ -65,6 +65,19 @@ The API checks for due recurring transactions daily at 01:00 UTC (06:30 IST) and
 
 EPF holdings accept optional employee EPF, employer EPF, and pension EPS totals on creation and valuation updates. The breakdown is stored separately from the holding valuation and ledger. Flyway migration `V92__epf_passbook_breakdown.sql` adds the fields.
 
+## Caching & Performance Environment Variables
+
+In-memory session validation and per-user read caches (`CacheSettings`) are configurable via environment variables (e.g. in Render):
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `Cache__UseRedis` | `false` | Keep `false` to reserve Upstash Redis for OTP/verification codes only |
+| `Cache__SessionValidationSlidingMinutes` | `5` | Sliding TTL for cached live session checks |
+| `Cache__SessionValidationAbsoluteMinutes` | `15` | Max TTL before re-checking `RefreshTokens` in Postgres |
+| `Cache__ReadSlidingMinutes` | `20` | Idle sliding TTL for per-user read caches (hints, merchants, security status) |
+| `Cache__ReadMaxAbsoluteMinutes` | `240` | Max absolute TTL for per-user read caches |
+| `Cache__ExpireReadAtUtcMidnight` | `true` | Auto-expire read caches at UTC midnight |
+
 ## Versions and release notes
 
 > Step-by-step guide with templates for developers and AI agents: **[docs/RELEASE_NOTES.md](docs/RELEASE_NOTES.md)**.

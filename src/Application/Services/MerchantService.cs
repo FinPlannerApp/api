@@ -3,6 +3,8 @@ using Application.Contracts;
 using Application.DTOs.Merchants;
 using Domain.Entities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Options;
 
 namespace Application.Services;
 
@@ -19,15 +21,24 @@ public interface IMerchantService
 public class MerchantService : IMerchantService
 {
     private readonly IApplicationDbContext _context;
+    private readonly IMemoryCache? _memoryCache;
+    private readonly CacheSettings _cacheSettings;
 
-    public MerchantService(IApplicationDbContext context)
+    public MerchantService(IApplicationDbContext context, IMemoryCache? memoryCache = null, IOptions<CacheSettings>? cacheOptions = null)
     {
         _context = context;
+        _memoryCache = memoryCache;
+        _cacheSettings = cacheOptions?.Value ?? new CacheSettings();
     }
 
     public async Task<Result<List<MerchantDto>>> GetAllAsync(string userId)
     {
+        var cacheKey = $"merchants:all:{userId}";
+        if (_memoryCache is not null && _memoryCache.TryGetValue(cacheKey, out List<MerchantDto>? cached) && cached is not null)
+            return Result.Success(cached);
+
         var merchants = await _context.Merchants
+            .AsNoTracking()
             .Include(m => m.Aliases)
             .Where(m => m.UserId == userId)
             .OrderBy(m => m.Name)
@@ -39,6 +50,7 @@ public class MerchantService : IMerchantService
             })
             .ToListAsync();
 
+        _memoryCache?.Set(cacheKey, merchants, _cacheSettings.CreateReadEntryOptions());
         return Result.Success(merchants);
     }
 
@@ -48,7 +60,7 @@ public class MerchantService : IMerchantService
         pageNumber = Math.Max(1, pageNumber);
         pageSize = Math.Clamp(pageSize, 1, 200);
 
-        var query = _context.Merchants.Where(m => m.UserId == userId);
+        var query = _context.Merchants.AsNoTracking().Where(m => m.UserId == userId);
         if (!string.IsNullOrWhiteSpace(search))
         {
             var term = search.Trim().ToLower();
@@ -151,10 +163,13 @@ public class MerchantService : IMerchantService
 
         var normalizedDescription = NormalizeForMatching(description);
 
-        var merchants = await _context.Merchants
+        var merchants = await _context.Merchants.AsNoTracking()
             .Include(m => m.Aliases)
-            .Where(m => m.UserId == userId)
+            .Where(m => m.UserId == userId && !m.IsDeleted)
             .ToListAsync();
+
+        int? bestMerchantId = null;
+        int bestScore = 0;
 
         foreach (var merchant in merchants)
         {
@@ -163,15 +178,35 @@ public class MerchantService : IMerchantService
 
             foreach (var candidate in candidates)
             {
-                var normalizedCandidate = NormalizeForMatching(candidate);
-                if (normalizedCandidate.Length > 0 && normalizedDescription.Contains(normalizedCandidate))
+                var norm = NormalizeForMatching(candidate);
+                if (norm.Length < 2) continue;
+
+                int score = 0;
+                if (normalizedDescription == norm) score = 1000 + norm.Length;
+                else if (normalizedDescription.StartsWith(norm, StringComparison.Ordinal)) score = 500 + norm.Length;
+                else if (normalizedDescription.Contains(norm, StringComparison.Ordinal)) score = norm.Length;
+
+                if (score > bestScore)
                 {
-                    return Result.Success<int?>(merchant.Id);
+                    bestScore = score;
+                    bestMerchantId = merchant.Id;
                 }
             }
         }
 
-        return Result.Success<int?>(null);
+        if (bestMerchantId.HasValue)
+            return Result.Success<int?>(bestMerchantId);
+
+        // Fallback: learn from the user's past transactions with the same description.
+        var trimmedLower = description.Trim().ToLower();
+        var learnedMerchantId = await _context.Transactions.AsNoTracking()
+            .Where(t => t.UserId == userId && !t.IsDeleted && t.MerchantId != null && t.Description.ToLower() == trimmedLower)
+            .GroupBy(t => t.MerchantId!.Value)
+            .OrderByDescending(g => g.Count())
+            .Select(g => (int?)g.Key)
+            .FirstOrDefaultAsync();
+
+        return Result.Success(learnedMerchantId);
     }
 
     public async Task<Result<List<MerchantSpendingDto>>> GetSpendingByMerchantAsync(string userId, DateTime startDate, DateTime endDate)

@@ -20,7 +20,7 @@ public class MerchantsController : BaseController
     public async Task<IActionResult> GetAll()
     {
         var result = await _service.GetAllAsync(UserId);
-        return HandleResult(result);
+        return HandleResultWithETag(result);
     }
 
     /// <summary>One page of merchants (paged in the database). ?pageNumber=1&amp;pageSize=50&amp;q=swiggy</summary>

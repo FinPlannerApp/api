@@ -1,7 +1,10 @@
 using System.Security.Claims;
+using Application;
 using Domain.Entities;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Options;
 
 namespace API.Middleware;
 
@@ -27,7 +30,11 @@ public class SessionValidationMiddleware
         _logger = logger;
     }
 
-    public async Task InvokeAsync(HttpContext context, UserManager<ApplicationUser> userManager)
+    public async Task InvokeAsync(
+        HttpContext context,
+        UserManager<ApplicationUser> userManager,
+        IMemoryCache memoryCache,
+        IOptions<CacheSettings> cacheOptions)
     {
         if (context.User.Identity?.IsAuthenticated == true)
         {
@@ -46,11 +53,21 @@ public class SessionValidationMiddleware
 
             if (!string.IsNullOrEmpty(userId) && !string.IsNullOrEmpty(sessionId))
             {
-                var now = DateTime.UtcNow;
-                var sessionIsLive = await userManager.Users
-                    .Where(u => u.Id == userId)
-                    .SelectMany(u => u.RefreshTokens)
-                    .AnyAsync(t => t.SessionId == sessionId && t.RevokedUtc == null && t.ExpiresUtc > now);
+                var cacheKey = $"session-live:{userId}:{sessionId}";
+                if (!memoryCache.TryGetValue(cacheKey, out bool sessionIsLive) || !sessionIsLive)
+                {
+                    var now = DateTime.UtcNow;
+                    sessionIsLive = await userManager.Users
+                        .AsNoTracking()
+                        .Where(u => u.Id == userId)
+                        .SelectMany(u => u.RefreshTokens)
+                        .AnyAsync(t => t.SessionId == sessionId && t.RevokedUtc == null && t.ExpiresUtc > now);
+
+                    if (sessionIsLive)
+                    {
+                        memoryCache.Set(cacheKey, true, cacheOptions.Value.CreateSessionEntryOptions());
+                    }
+                }
 
                 if (!sessionIsLive)
                 {
