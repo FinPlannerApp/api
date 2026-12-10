@@ -7,6 +7,7 @@ public class InsurancePolicyDto
     public string Name { get; set; } = "";
     public string? Insurer { get; set; }
     public string? PolicyNumber { get; set; }
+    public bool HasPolicyNumber { get; set; }
     public string? InsuredPeople { get; set; }
     public string? Nominee { get; set; }
     public decimal SumAssured { get; set; }
@@ -39,6 +40,7 @@ public class UpsertInsurancePolicyDto
     public string Name { get; set; } = "";
     public string? Insurer { get; set; }
     public string? PolicyNumber { get; set; }
+    public bool HasPolicyNumber { get; set; }
     public string? InsuredPeople { get; set; }
     public string? Nominee { get; set; }
     public decimal SumAssured { get; set; }

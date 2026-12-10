@@ -43,6 +43,21 @@ public class LoanDetailsDto
     public LoanInterestType InterestType { get; set; } = LoanInterestType.ReducingBalance;
     public decimal? PrepaymentChargePercent { get; set; }
     public decimal? ForeclosureChargePercent { get; set; }
+    [System.ComponentModel.DataAnnotations.StringLength(80)]
+    public string? AccountNumber { get; set; }
+    public string? MaskedAccountNumber { get; set; }
+    public bool HasAccountNumber { get; set; }
+}
+
+public class InvestmentDetailsDto
+{
+    public InvestmentKind Kind { get; set; } = InvestmentKind.MutualFund;
+    [System.ComponentModel.DataAnnotations.StringLength(64)]
+    public string? Symbol { get; set; }
+    [System.ComponentModel.DataAnnotations.StringLength(80)]
+    public string? AccountNumber { get; set; }
+    public string? MaskedAccountNumber { get; set; }
+    public bool HasAccountNumber { get; set; }
 }
 
 public class BankAccountDetailsDto

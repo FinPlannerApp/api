@@ -18,6 +18,7 @@ public class InvestmentHoldingDto
     [JsonPropertyName("kind")] public InvestmentKind Kind { get; set; }
     [JsonPropertyName("symbol")] public string? Symbol { get; set; }
     [JsonPropertyName("accountNumber")] public string? AccountNumber { get; set; }
+    [JsonPropertyName("hasAccountNumber")] public bool HasAccountNumber { get; set; }
     [JsonPropertyName("notes")] public string? Notes { get; set; }
     /// <summary>Money put in minus money taken out, from the ledger.</summary>
     [JsonPropertyName("netInvested")] public decimal NetInvested { get; set; }
@@ -96,6 +97,7 @@ public class SetInvestmentValuationDto
     [JsonPropertyName("valuedOn")] public DateTime? ValuedOn { get; set; }
     [JsonPropertyName("symbol")] public string? Symbol { get; set; }
     [JsonPropertyName("accountNumber")] public string? AccountNumber { get; set; }
+    [JsonPropertyName("hasAccountNumber")] public bool HasAccountNumber { get; set; }
     [JsonPropertyName("notes")] public string? Notes { get; set; }
 }
 

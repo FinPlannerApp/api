@@ -1,4 +1,4 @@
-﻿using Application.Common.Helpers;
+using Application.Common.Helpers;
 using Application.Common.Models;
 using Application.Contracts;
 using Application.DTOs.Split;
@@ -222,7 +222,8 @@ public class SplitService : ISplitService
             Date = EnsureUtc(dto.Date),
             Category = dto.Category,
             SplitType = dto.SplitType,
-            Notes = NormalizeNotes(dto.Notes)
+            Notes = NormalizeNotes(dto.Notes),
+            ItemizedBillJson = string.IsNullOrWhiteSpace(dto.ItemizedBillJson) ? null : dto.ItemizedBillJson.Trim()
         };
 
         foreach (var payer in dto.Payers)
@@ -1102,6 +1103,7 @@ public class SplitService : ISplitService
         _context.SplitExpenseParticipants.RemoveRange(expense.Participants);
 
         expense.Notes = NormalizeNotes(dto.Notes);
+        expense.ItemizedBillJson = string.IsNullOrWhiteSpace(dto.ItemizedBillJson) ? null : dto.ItemizedBillJson.Trim();
         expense.Description = dto.Description;
         expense.Amount = dto.Amount;
         expense.Date = EnsureUtc(dto.Date);
@@ -2475,6 +2477,7 @@ public class SplitService : ISplitService
         foreach (var e in expenses)
         {
             e.Notes = null;
+            e.ItemizedBillJson = null;
             e.ReceiptUrl = null;
         }
     }
@@ -2513,6 +2516,7 @@ public class SplitService : ISplitService
         Category = e.Category,
         SplitType = e.SplitType,
         Notes = e.Notes,
+        ItemizedBillJson = e.ItemizedBillJson,
         ReceiptUrl = e.ReceiptPath,
         Payers = e.Payers.Select(p => new PayerLineDto { MemberId = p.SplitGroupMemberId, MemberName = p.SplitGroupMember.Name, AmountPaid = p.AmountPaid }).ToList(),
         Participants = e.Participants.Select(p => new ParticipantLineDto { MemberId = p.SplitGroupMemberId, MemberName = p.SplitGroupMember.Name, ShareAmount = p.ShareAmount, SplitValue = p.SplitValue }).ToList()

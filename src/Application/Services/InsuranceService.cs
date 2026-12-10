@@ -12,6 +12,7 @@ namespace Application.Services;
 public interface IInsuranceService
 {
     Task<Result<InsuranceOverviewDto>> GetOverviewAsync(string userId);
+    Task<Result<string?>> GetPolicyNumberAsync(string userId, int id);
     Task<Result<InsurancePolicyDto>> UpsertAsync(string userId, UpsertInsurancePolicyDto dto);
     Task<Result<InsurancePolicyDto>> MarkPaidAsync(string userId, int id);
     Task<Result<bool>> DeleteAsync(string userId, int id);
@@ -53,7 +54,9 @@ public class InsuranceService : IInsuranceService
         var exp = p.ExpiryDate?.Date;
         return new InsurancePolicyDto
         {
-            Id = p.Id, Kind = p.Kind, Name = p.Name, Insurer = p.Insurer, PolicyNumber = p.PolicyNumber,
+            Id = p.Id, Kind = p.Kind, Name = p.Name, Insurer = p.Insurer,
+            PolicyNumber = AccountService.MaskNumber(p.PolicyNumber),
+            HasPolicyNumber = !string.IsNullOrWhiteSpace(p.PolicyNumber),
             InsuredPeople = p.InsuredPeople, Nominee = p.Nominee, SumAssured = p.SumAssured, Premium = p.Premium,
             PremiumFrequency = p.PremiumFrequency, StartDate = p.StartDate, NextDueDate = nextDue,
             ExpiryDate = p.ExpiryDate, WaitingPeriodEnds = p.WaitingPeriodEnds, Notes = p.Notes, IsActive = p.IsActive,
@@ -183,6 +186,14 @@ public class InsuranceService : IInsuranceService
         return Result.Success(true);
     }
 
+    public async Task<Result<string?>> GetPolicyNumberAsync(string userId, int id)
+    {
+        var p = await _context.InsurancePolicies.AsNoTracking()
+            .FirstOrDefaultAsync(x => x.Id == id && x.UserId == userId && !x.IsDeleted);
+        if (p == null) return Result.Failure<string?>(new Error("Insurance.NotFound", "Policy not found."));
+        return Result.Success(p.PolicyNumber);
+    }
+
     public async Task<Result<InsurancePolicyDto>> UpsertAsync(string userId, UpsertInsurancePolicyDto dto)
     {
         var name = (dto.Name ?? "").Trim();
@@ -230,7 +241,9 @@ public class InsuranceService : IInsuranceService
         }
 
         var prevFreq = p.Id == 0 ? (int?)null : p.PremiumFrequency;
-        p.Name = name; p.Kind = dto.Kind; p.Insurer = Clip(dto.Insurer, 120); p.PolicyNumber = Clip(dto.PolicyNumber, 60);
+        p.Name = name; p.Kind = dto.Kind; p.Insurer = Clip(dto.Insurer, 120);
+        if (dto.PolicyNumber == null || !dto.PolicyNumber.Trim().StartsWith("••••"))
+            p.PolicyNumber = Clip(dto.PolicyNumber, 60);
         p.InsuredPeople = Clip(dto.InsuredPeople, 200); p.Nominee = Clip(dto.Nominee, 120); p.Notes = Clip(dto.Notes, 1000);
         p.SumAssured = dto.SumAssured; p.Premium = dto.Premium; p.PremiumFrequency = dto.PremiumFrequency;
         p.StartDate = DateOnlyOrNull(dto.StartDate); p.ExpiryDate = DateOnlyOrNull(dto.ExpiryDate);

@@ -11,13 +11,46 @@ namespace API.Controllers;
 public class AuthController : BaseController
 {
     private readonly IAuthService _authService;
+    private readonly IConfiguration _config;
+    private readonly IHttpClientFactory _httpClientFactory;
     private readonly int _refreshTokenDays;
 
-    public AuthController(IAuthService authService, Microsoft.Extensions.Options.IOptions<Application.JwtSettings> jwt)
+    public AuthController(
+        IAuthService authService,
+        IConfiguration config,
+        IHttpClientFactory httpClientFactory,
+        Microsoft.Extensions.Options.IOptions<Application.JwtSettings> jwt)
     {
         _authService = authService;
+        _config = config;
+        _httpClientFactory = httpClientFactory;
         // One lifetime for both the token (server) and the cookie (browser), so they can never disagree.
         _refreshTokenDays = jwt.Value.RefreshTokenTTL > 0 ? jwt.Value.RefreshTokenTTL : 7;
+    }
+
+    private async Task<bool> VerifyCaptchaAsync(string? token)
+    {
+        var secret = _config["Turnstile:SecretKey"];
+        if (string.IsNullOrWhiteSpace(secret)) return true; // not configured (local dev)
+        if (string.IsNullOrWhiteSpace(token)) return false;
+
+        try
+        {
+            var client = _httpClientFactory.CreateClient();
+            using var content = new FormUrlEncodedContent(new[]
+            {
+                new KeyValuePair<string, string>("secret", secret),
+                new KeyValuePair<string, string>("response", token)
+            });
+            var resp = await client.PostAsync("https://challenges.cloudflare.com/turnstile/v0/siteverify", content);
+            if (!resp.IsSuccessStatusCode) return false;
+            var json = await resp.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+            return json.TryGetProperty("success", out var ok) && ok.GetBoolean();
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     private void SetRefreshTokenCookie(string token)
@@ -194,6 +227,8 @@ public class AuthController : BaseController
     public async Task<IActionResult> CheckEmail([FromBody] CheckEmailDto dto)
     {
         if (string.IsNullOrWhiteSpace(dto.Email)) return BadRequest("Email is required.");
+        if (!await VerifyCaptchaAsync(dto.CaptchaToken))
+            return BadRequest("CAPTCHA verification failed.");
         var result = await _authService.CheckEmailAsync(dto.Email);
         return HandleResult(result);
     }
@@ -204,6 +239,8 @@ public class AuthController : BaseController
     public async Task<IActionResult> CheckUserName([FromBody] CheckUsernameDto dto)
     {
         if (string.IsNullOrWhiteSpace(dto.Username)) return BadRequest("Username is required.");
+        if (!await VerifyCaptchaAsync(dto.CaptchaToken))
+            return BadRequest("CAPTCHA verification failed.");
         var result = await _authService.CheckUserNameAsync(dto.Username);
         return HandleResult(result);
     }
@@ -246,4 +283,42 @@ public class AuthController : BaseController
         var result = await _authService.UpdateProfileAsync(UserId!, dto);
         return HandleResult(result);
     }
+
+    // ── Passcode, TOTP & Step-Up Verification ─────────────────────────────────────────
+
+    [HttpGet("security-status")]
+    [Authorize]
+    public async Task<IActionResult> GetSecurityStatus()
+        => HandleResult(await _authService.GetSecurityStatusAsync(UserId!));
+
+    [HttpPost("passcode")]
+    [Authorize]
+    public async Task<IActionResult> SetPasscode([FromBody] SetPasscodeDto dto)
+        => HandleResult(await _authService.SetPasscodeAsync(UserId!, dto));
+
+    [HttpPost("passcode/remove")]
+    [Authorize]
+    public async Task<IActionResult> RemovePasscode([FromBody] VerifyPasswordDto dto)
+        => HandleResult(await _authService.RemovePasscodeAsync(UserId!, dto.CurrentPassword));
+
+    [HttpPost("totp/setup")]
+    [Authorize]
+    public async Task<IActionResult> SetupTotp()
+        => HandleResult(await _authService.SetupTotpAsync(UserId!));
+
+    [HttpPost("totp/enable")]
+    [Authorize]
+    public async Task<IActionResult> EnableTotp([FromBody] VerifyCodeDto dto)
+        => HandleResult(await _authService.EnableTotpAsync(UserId!, dto.Code));
+
+    [HttpPost("totp/disable")]
+    [Authorize]
+    public async Task<IActionResult> DisableTotp([FromBody] VerifyPasswordDto dto)
+        => HandleResult(await _authService.DisableTotpAsync(UserId!, dto.CurrentPassword));
+
+    [HttpPost("step-up/verify")]
+    [Authorize]
+    [EnableRateLimiting("login")]
+    public async Task<IActionResult> VerifyStepUp([FromBody] StepUpVerifyDto dto)
+        => HandleResult(await _authService.VerifyStepUpAsync(UserId!, dto));
 }

@@ -112,6 +112,7 @@ public class CreateExpenseDto
     public string? Category { get; set; }
     public SplitType SplitType { get; set; }
     public string? Notes { get; set; }
+    public string? ItemizedBillJson { get; set; }
     public List<ExpensePayerDto> Payers { get; set; } = new();
     public List<ExpenseParticipantDto> Participants { get; set; } = new();
 }
@@ -125,6 +126,7 @@ public class ExpenseDto
     public string? Category { get; set; }
     public SplitType SplitType { get; set; }
     public string? Notes { get; set; }
+    public string? ItemizedBillJson { get; set; }
     /// <summary>Relative URL of the receipt photo (prefix with the API origin), or null.</summary>
     public string? ReceiptUrl { get; set; }
     /// <summary>Only set in the "recently deleted" list.</summary>

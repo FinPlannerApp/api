@@ -287,55 +287,10 @@ public class SplitController : BaseController
     private const long MaxReceiptBytes = 5 * 1024 * 1024;
     private const string ReceiptUrlPrefix = "/uploads/split-receipts/";
 
-    /// <summary>Attach (or replace) a receipt photo: JPG, PNG or WebP up to 5 MB.</summary>
+    /// <summary>Local receipt uploads are disabled; use the Attachments endpoint (Google Drive / link) instead.</summary>
     [HttpPost("expenses/{id}/receipt")]
-    [RequestSizeLimit(MaxReceiptBytes + 1024 * 1024)]
-    public async Task<IActionResult> UploadReceipt(int id, [FromForm] IFormFile file)
-    {
-        if (file == null || file.Length == 0)
-            return ReceiptError("Choose an image to upload.");
-        if (file.Length > MaxReceiptBytes)
-            return ReceiptError("The receipt must be 5 MB or smaller.");
-
-        var extension = Path.GetExtension(file.FileName);
-        if (!ReceiptTypes.TryGetValue(extension, out var expectedType) ||
-            !string.Equals(file.ContentType, expectedType, StringComparison.OrdinalIgnoreCase))
-            return ReceiptError("Only JPG, PNG or WebP images are allowed.");
-
-        // Authorise first: nothing touches the disk for someone who can't attach to this expense.
-        var allowed = await _service.CanAttachReceiptAsync(UserId, id);
-        if (!allowed.IsSuccess) return HandleResult(Result.Failure<ReceiptChangeDto>(allowed.Error));
-
-        // The bytes must really be the image type claimed (extension + content-type alone are client-supplied).
-        var head = new byte[12];
-        await using (var probe = file.OpenReadStream())
-        {
-            var read = await probe.ReadAsync(head.AsMemory(0, 12));
-            if (read < 12 || !LooksLikeImage(head, extension.ToLowerInvariant()))
-                return ReceiptError("That file isn't a valid JPG, PNG or WebP image.");
-        }
-
-        // Random server-side name: the caller's file name is never used on disk.
-        var folder = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot", "uploads", "split-receipts", id.ToString());
-        Directory.CreateDirectory(folder);
-        var storedName = $"{Guid.NewGuid():N}{extension.ToLowerInvariant()}";
-        var fullPath = Path.Combine(folder, storedName);
-        await using (var stream = new FileStream(fullPath, FileMode.CreateNew))
-        {
-            await file.CopyToAsync(stream);
-        }
-
-        var relative = $"{ReceiptUrlPrefix}{id}/{storedName}";
-        var result = await _service.SetReceiptAsync(UserId, id, relative);
-        if (!result.IsSuccess)
-        {
-            System.IO.File.Delete(fullPath); // access refused — don't keep the upload
-            return HandleResult(result);
-        }
-
-        DeleteReceiptFile(result.Value.PreviousPath);
-        return HandleResult(result);
-    }
+    public IActionResult UploadReceipt(int id)
+        => StatusCode(StatusCodes.Status410Gone, new { message = "Local receipt uploads are disabled. Use Attachments (Google Drive / link) instead." });
 
     [HttpDelete("expenses/{id}/receipt")]
     public async Task<IActionResult> RemoveReceipt(int id)

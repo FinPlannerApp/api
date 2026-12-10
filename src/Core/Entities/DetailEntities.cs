@@ -65,6 +65,7 @@ public class LoanDetails : BaseEntity
     /// </summary>
     public int? DesignatedPayingAccountId { get; set; }
     public bool AutoDeduct { get; set; } = true;
+    public string? AccountNumber { get; set; }
 }
 
 public class InvestmentDetails : BaseEntity

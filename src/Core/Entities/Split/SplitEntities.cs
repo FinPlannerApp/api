@@ -106,6 +106,9 @@ public class SplitExpense : BaseEntity
     /// <summary>Free-text note ("paid the guide in cash", "includes 10% tip" ...).</summary>
     public string? Notes { get; set; }
 
+    /// <summary>Structured JSON from Itemise Bill (items, tax, tip, discount) so it can be viewed and re-edited.</summary>
+    public string? ItemizedBillJson { get; set; }
+
     /// <summary>Who added it. Null for expenses created before this was recorded.</summary>
     public string? AddedByUserId { get; set; }
 

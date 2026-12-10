@@ -171,7 +171,7 @@ public class AuthService : IAuthService
 
         await _emailService.SendEmailAsync(mailRequest);
 
-        _logger.LogInformation("Registration OTP sent to {Email}", dto.Email);
+        _logger.LogInformation("Registration OTP sent to {Email}", MaskEmail(dto.Email));
         return Result.Success("Verification code sent to your email. Please enter the OTP to complete registration.");
     }
 
@@ -227,7 +227,7 @@ public class AuthService : IAuthService
         if (!result.Succeeded)
         {
             var errors = result.Errors.Select(e => e.Description).ToList();
-            _logger.LogWarning("User registration failed for {Email}. Errors: {Errors}", dto.Email, string.Join(", ", errors));
+            _logger.LogWarning("User registration failed for {Email}. Errors: {Errors}", MaskEmail(dto.Email), string.Join(", ", errors));
             return Result.Failure<string>(new Error("Auth.RegistrationFailed", $"Registration failed: {string.Join(", ", errors)}"));
         }
 
@@ -235,7 +235,7 @@ public class AuthService : IAuthService
         await db.KeyDeleteAsync($"reg:{dto.Email}");
         await db.KeyDeleteAsync($"reg-otp:{dto.Email}");
 
-        _logger.LogInformation("User registered successfully via OTP: {Email}", dto.Email);
+        _logger.LogInformation("User registered successfully via OTP: {Email}", MaskEmail(dto.Email));
         return Result.Success("Account created successfully! You can now log in.");
     }
 
@@ -268,6 +268,24 @@ public class AuthService : IAuthService
     private const int MaxDevicesPerUser = 20;
     private const int MaxUserAgentLength = 512;
 
+    private static string MaskEmail(string? email)
+    {
+        if (string.IsNullOrWhiteSpace(email)) return "***";
+        var at = email.IndexOf('@');
+        if (at <= 1) return "***" + (at >= 0 ? email[at..] : "");
+        return $"{email[0]}***{email[at..]}";
+    }
+
+    private static string MaskName(string? name)
+        => string.IsNullOrWhiteSpace(name) ? "***" : name.Length <= 2 ? "***" : $"{name[..2]}***";
+
+    private static string MaskIp(string? ip)
+    {
+        if (string.IsNullOrWhiteSpace(ip)) return "***";
+        var dot = ip.LastIndexOf('.');
+        return dot > 0 ? $"{ip[..dot]}.*" : "***";
+    }
+
     private static string? Truncate(string? value, int max)
         => value is { Length: > 0 } && value.Length > max ? value[..max] : value;
 
@@ -298,7 +316,7 @@ public class AuthService : IAuthService
         // CheckPasswordAsync does not count failures. Count them explicitly.
         if (user != null && await _userManager.IsLockedOutAsync(user))
         {
-            _logger.LogWarning("Login attempt on locked-out account {UserName} from IP {IpAddress}", dto.UserName, ipAddress);
+            _logger.LogWarning("Login attempt on locked-out account {UserName} from IP {IpAddress}", MaskName(dto.UserName), MaskIp(ipAddress));
             return Result.Failure<LoginResponseDto>(new Error("Auth.LockedOut", "Too many failed attempts. Please try again in a few minutes."));
         }
 
@@ -307,7 +325,7 @@ public class AuthService : IAuthService
             if (user != null)
                 await _userManager.AccessFailedAsync(user);
 
-            _logger.LogWarning("Failed login attempt for {UserName} from IP {IpAddress}", dto.UserName, ipAddress);
+            _logger.LogWarning("Failed login attempt for {UserName} from IP {IpAddress}", MaskName(dto.UserName), MaskIp(ipAddress));
             return Result.Failure<LoginResponseDto>(new Error("Auth.InvalidCredentials", "Invalid username or password."));
         }
 
@@ -318,25 +336,59 @@ public class AuthService : IAuthService
         // seen for this user is a new device.
         var isNewDevice = user.Devices.Count > 0 && user.Devices.All(d => d.DeviceId != deviceId);
 
-        if (isNewDevice && _sessionSettings.RequireCodeOnNewDevice)
+        if (isNewDevice)
         {
-            var verification = await VerifyNewDeviceCodeAsync(user, deviceId, dto.DeviceVerificationCode, userAgent, ipAddress);
-            if (verification.IsFailure)
-                return Result.Failure<LoginResponseDto>(verification.Error);
+            if (!string.IsNullOrEmpty(user.SecurityPasscodeHash) || user.TwoFactorEnabled)
+            {
+                var supplied = (dto.DeviceVerificationCode ?? string.Empty).Trim();
+                if (string.IsNullOrEmpty(supplied))
+                {
+                    return Result.Failure<LoginResponseDto>(new Error(
+                        "Auth.DevicePasscodeRequired",
+                        "New device detected. Enter your Security Passcode or Authenticator (TOTP) code to continue."));
+                }
+
+                bool ok = false;
+                if (!string.IsNullOrEmpty(user.SecurityPasscodeHash))
+                {
+                    ok = _userManager.PasswordHasher.VerifyHashedPassword(user, user.SecurityPasscodeHash, supplied) != PasswordVerificationResult.Failed;
+                }
+                if (!ok && user.TwoFactorEnabled)
+                {
+                    var cleaned = new string(supplied.Where(char.IsDigit).ToArray());
+                    ok = await _userManager.VerifyTwoFactorTokenAsync(
+                        user, _userManager.Options.Tokens.AuthenticatorTokenProvider, cleaned);
+                }
+
+                if (!ok)
+                {
+                    await _userManager.AccessFailedAsync(user);
+                    return Result.Failure<LoginResponseDto>(new Error(
+                        "Auth.InvalidOtp",
+                        "Invalid Security Passcode or Authenticator code."));
+                }
+            }
+            else if (_sessionSettings.RequireCodeOnNewDevice)
+            {
+                var verification = await VerifyNewDeviceCodeAsync(user, deviceId, dto.DeviceVerificationCode, userAgent, ipAddress);
+                if (verification.IsFailure)
+                    return Result.Failure<LoginResponseDto>(verification.Error);
+            }
         }
 
         var now = DateTime.UtcNow;
         var sessionId = Guid.NewGuid().ToString();
         var cappedUserAgent = Truncate(userAgent, MaxUserAgentLength);
 
-        // Signing in again on the same device replaces that device's old session, so the device
-        // list does not fill up with duplicates. On iOS/Safari mobile PWAs, deviceId cookies can be lost
-        // between process kills; matching by DeviceId OR by identical UserAgent ensures stale ghost sessions
-        // from previous logins on the same device are immediately revoked.
+        // Signing in again on the same device replaces that device's old session.
+        // Match by DeviceId when present; only fall back to UserAgent when DeviceId is absent
+        // (e.g. iOS/Safari PWA process kills) so two different desktops using the same browser
+        // (e.g. Edge on Windows) never revoke each other's sessions.
         var sameDeviceSessions = user.RefreshTokens
             .Where(t => t.IsActive && t.SessionId != null &&
-                        (t.DeviceId == deviceId ||
-                         (!string.IsNullOrEmpty(t.UserAgent) && t.UserAgent == cappedUserAgent)))
+                        ((!string.IsNullOrEmpty(deviceId) && t.DeviceId == deviceId) ||
+                         ((string.IsNullOrEmpty(deviceId) || string.IsNullOrEmpty(t.DeviceId)) &&
+                          !string.IsNullOrEmpty(t.UserAgent) && t.UserAgent == cappedUserAgent)))
             .Select(t => t.SessionId!)
             .Distinct()
             .ToList();
@@ -743,7 +795,7 @@ public class AuthService : IAuthService
         var user = await _userManager.FindByEmailAsync(email);
         if (user == null)
         {
-            _logger.LogInformation("Forgot password requested for non-existent email: {Email}", email);
+            _logger.LogInformation("Forgot password requested for non-existent email: {Email}", MaskEmail(email));
             // Don't reveal that the user does not exist
             return Result.Success("If an account exists, a password reset email has been sent.");
         }
@@ -1106,5 +1158,171 @@ public class AuthService : IAuthService
             }
         }
         return updateResult;
+    }
+
+    // ── Passcode, TOTP & Step-Up Verification ─────────────────────────────────────────
+
+    public async Task<Result<SecurityStatusDto>> GetSecurityStatusAsync(string userId)
+    {
+        var user = await _userManager.FindByIdAsync(userId);
+        if (user == null) return Result.Failure<SecurityStatusDto>(new Error("Auth.NotFound", "User not found."));
+        return Result.Success(new SecurityStatusDto
+        {
+            HasPasscode = !string.IsNullOrEmpty(user.SecurityPasscodeHash),
+            TwoFactorEnabled = user.TwoFactorEnabled
+        });
+    }
+
+    public async Task<Result<bool>> SetPasscodeAsync(string userId, SetPasscodeDto dto)
+    {
+        var code = (dto.Passcode ?? string.Empty).Trim();
+        if (code.Length is < 4 or > 8 || !code.All(char.IsDigit))
+            return Result.Failure<bool>(new Error("Auth.InvalidPasscode", "Passcode must be 4 to 8 digits."));
+
+        var user = await _userManager.FindByIdAsync(userId);
+        if (user == null) return Result.Failure<bool>(new Error("Auth.NotFound", "User not found."));
+        if (!await _userManager.CheckPasswordAsync(user, dto.CurrentPassword ?? string.Empty))
+            return Result.Failure<bool>(new Error("Auth.InvalidPassword", "Current password is incorrect."));
+
+        user.SecurityPasscodeHash = _userManager.PasswordHasher.HashPassword(user, code);
+        var res = await UpdateUserWithConcurrencyRetryAsync(user);
+        return res.Succeeded
+            ? Result.Success(true)
+            : Result.Failure<bool>(new Error("Auth.PasscodeSaveFailed", "Could not save passcode."));
+    }
+
+    public async Task<Result<bool>> RemovePasscodeAsync(string userId, string currentPassword)
+    {
+        var user = await _userManager.FindByIdAsync(userId);
+        if (user == null) return Result.Failure<bool>(new Error("Auth.NotFound", "User not found."));
+        if (!await _userManager.CheckPasswordAsync(user, currentPassword ?? string.Empty))
+            return Result.Failure<bool>(new Error("Auth.InvalidPassword", "Current password is incorrect."));
+
+        user.SecurityPasscodeHash = null;
+        var res = await UpdateUserWithConcurrencyRetryAsync(user);
+        return res.Succeeded
+            ? Result.Success(true)
+            : Result.Failure<bool>(new Error("Auth.PasscodeRemoveFailed", "Could not remove passcode."));
+    }
+
+    public async Task<Result<TotpSetupDto>> SetupTotpAsync(string userId)
+    {
+        var user = await _userManager.FindByIdAsync(userId);
+        if (user == null) return Result.Failure<TotpSetupDto>(new Error("Auth.NotFound", "User not found."));
+
+        var key = await _userManager.GetAuthenticatorKeyAsync(user);
+        if (string.IsNullOrEmpty(key))
+        {
+            await _userManager.ResetAuthenticatorKeyAsync(user);
+            key = await _userManager.GetAuthenticatorKeyAsync(user);
+        }
+
+        var label = Uri.EscapeDataString(user.Email ?? user.UserName ?? "user");
+        var uri = $"otpauth://totp/FinPlanner:{label}?secret={key}&issuer=FinPlanner&digits=6";
+        return Result.Success(new TotpSetupDto { SecretKey = key ?? string.Empty, OtpAuthUri = uri });
+    }
+
+    public async Task<Result<bool>> EnableTotpAsync(string userId, string code)
+    {
+        var user = await _userManager.FindByIdAsync(userId);
+        if (user == null) return Result.Failure<bool>(new Error("Auth.NotFound", "User not found."));
+
+        var cleaned = new string((code ?? string.Empty).Where(char.IsDigit).ToArray());
+        var valid = await _userManager.VerifyTwoFactorTokenAsync(
+            user, _userManager.Options.Tokens.AuthenticatorTokenProvider, cleaned);
+        if (!valid)
+            return Result.Failure<bool>(new Error("Auth.InvalidTotp", "Invalid 6-digit authenticator code."));
+
+        await _userManager.SetTwoFactorEnabledAsync(user, true);
+        return Result.Success(true);
+    }
+
+    public async Task<Result<bool>> DisableTotpAsync(string userId, string currentPassword)
+    {
+        var user = await _userManager.FindByIdAsync(userId);
+        if (user == null) return Result.Failure<bool>(new Error("Auth.NotFound", "User not found."));
+        if (!await _userManager.CheckPasswordAsync(user, currentPassword ?? string.Empty))
+            return Result.Failure<bool>(new Error("Auth.InvalidPassword", "Current password is incorrect."));
+
+        await _userManager.SetTwoFactorEnabledAsync(user, false);
+        await _userManager.ResetAuthenticatorKeyAsync(user);
+        return Result.Success(true);
+    }
+
+    private string SignStepUp(string userId, long expUnix)
+    {
+        var stepUpKey = SHA256.HashData(Encoding.UTF8.GetBytes("finplanner-stepup-v1|" + _jwtSettings.Key));
+        using var hmac = new HMACSHA256(stepUpKey);
+        var payload = $"{userId}|{expUnix}";
+        var sig = Convert.ToBase64String(hmac.ComputeHash(Encoding.UTF8.GetBytes(payload)));
+        return Convert.ToBase64String(Encoding.UTF8.GetBytes($"{payload}|{sig}"));
+    }
+
+    public async Task<Result<StepUpTokenDto>> VerifyStepUpAsync(string userId, StepUpVerifyDto dto)
+    {
+        var user = await _userManager.FindByIdAsync(userId);
+        if (user == null) return Result.Failure<StepUpTokenDto>(new Error("Auth.NotFound", "User not found."));
+
+        bool verified = false;
+        if (!string.IsNullOrWhiteSpace(dto.Passcode) && !string.IsNullOrEmpty(user.SecurityPasscodeHash))
+        {
+            var r = _userManager.PasswordHasher.VerifyHashedPassword(user, user.SecurityPasscodeHash, dto.Passcode.Trim());
+            verified = r != PasswordVerificationResult.Failed;
+        }
+        else if (!string.IsNullOrWhiteSpace(dto.TotpCode) && user.TwoFactorEnabled)
+        {
+            var cleaned = new string(dto.TotpCode.Where(char.IsDigit).ToArray());
+            verified = await _userManager.VerifyTwoFactorTokenAsync(
+                user, _userManager.Options.Tokens.AuthenticatorTokenProvider, cleaned);
+        }
+        else if (!string.IsNullOrWhiteSpace(dto.Password))
+        {
+            verified = await _userManager.CheckPasswordAsync(user, dto.Password);
+        }
+
+        if (!verified)
+            return Result.Failure<StepUpTokenDto>(new Error("Auth.StepUpFailed", "Invalid passcode, authenticator code, or password."));
+
+        const int ttlSeconds = 300;
+        var exp = DateTimeOffset.UtcNow.AddSeconds(ttlSeconds).ToUnixTimeSeconds();
+        return Result.Success(new StepUpTokenDto
+        {
+            StepUpToken = SignStepUp(userId, exp),
+            ExpiresInSeconds = ttlSeconds
+        });
+    }
+
+    public async Task<Result<bool>> ValidateStepUpTokenAsync(string userId, string? stepUpToken)
+    {
+        var user = await _userManager.FindByIdAsync(userId);
+        if (user == null) return Result.Failure<bool>(new Error("Auth.NotFound", "User not found."));
+
+        // If user hasn't enabled Passcode or TOTP yet, don't block reveal with an unexpected prompt.
+        if (string.IsNullOrEmpty(user.SecurityPasscodeHash) && !user.TwoFactorEnabled)
+            return Result.Success(true);
+
+        if (string.IsNullOrWhiteSpace(stepUpToken))
+            return Result.Failure<bool>(new Error("Auth.StepUpRequired", "Enter your Security Passcode or Authenticator code to reveal this number."));
+
+        try
+        {
+            var decoded = Encoding.UTF8.GetString(Convert.FromBase64String(stepUpToken));
+            var parts = decoded.Split('|');
+            if (parts.Length != 3 || parts[0] != userId || !long.TryParse(parts[1], out var expUnix))
+                return Result.Failure<bool>(new Error("Auth.StepUpRequired", "Verification expired or invalid. Please unlock again."));
+
+            if (DateTimeOffset.UtcNow.ToUnixTimeSeconds() > expUnix)
+                return Result.Failure<bool>(new Error("Auth.StepUpRequired", "Verification expired. Please unlock again."));
+
+            var expected = SignStepUp(userId, expUnix);
+            if (!CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(expected), Encoding.UTF8.GetBytes(stepUpToken)))
+                return Result.Failure<bool>(new Error("Auth.StepUpRequired", "Verification invalid. Please unlock again."));
+
+            return Result.Success(true);
+        }
+        catch
+        {
+            return Result.Failure<bool>(new Error("Auth.StepUpRequired", "Verification invalid. Please unlock again."));
+        }
     }
 }

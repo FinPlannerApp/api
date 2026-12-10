@@ -17,5 +17,6 @@ public class UpsertAccountDto
     public CreditCardDetailsDto? CreditCardDetails { get; set; }
     public LoanDetailsDto? LoanDetails { get; set; }
     public BankAccountDetailsDto? BankAccountDetails { get; set; }
+    public InvestmentDetailsDto? InvestmentDetails { get; set; }
     public List<DebitCardDto>? DebitCards { get; set; }
 }

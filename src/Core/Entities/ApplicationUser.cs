@@ -24,6 +24,9 @@ public class ApplicationUser : IdentityUser, IAuditable
     /// <summary>Legacy. No longer read — budget emails are controlled by Budget settings (opt-in, off by default).</summary>
     public bool OverspendAlertsEnabled { get; set; } = false;
 
+    /// <summary>Optional PBKDF2-hashed 4-8 digit passcode for step-up verification (e.g. revealing masked account numbers).</summary>
+    public string? SecurityPasscodeHash { get; set; }
+
     public List<RefreshToken> RefreshTokens { get; set; } = new();
     public List<UserDevice> Devices { get; set; } = new();
 }

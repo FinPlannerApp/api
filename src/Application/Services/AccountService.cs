@@ -29,6 +29,7 @@ public partial class AccountService : IAccountService
             .Include(a => a.CreditCardDetails)
             .Include(a => a.LoanDetails)
             .Include(a => a.BankAccountDetails)
+            .Include(a => a.InvestmentDetails)
             .Include(a => a.DebitCards)
             .AsQueryable();
 
@@ -98,6 +99,7 @@ public partial class AccountService : IAccountService
             .Include(a => a.CreditCardDetails)
             .Include(a => a.LoanDetails)
             .Include(a => a.BankAccountDetails)
+            .Include(a => a.InvestmentDetails)
             .Include(a => a.DebitCards)
             .OrderBy(a => a.Name)
             .ToListAsync();
@@ -264,6 +266,8 @@ public partial class AccountService : IAccountService
             account.LoanDetails.InterestType = dto.LoanDetails.InterestType;
             account.LoanDetails.PrepaymentChargePercent = dto.LoanDetails.PrepaymentChargePercent;
             account.LoanDetails.ForeclosureChargePercent = dto.LoanDetails.ForeclosureChargePercent;
+            if (dto.LoanDetails.AccountNumber != null)
+                account.LoanDetails.AccountNumber = dto.LoanDetails.AccountNumber.Trim().Length == 0 ? null : dto.LoanDetails.AccountNumber.Trim();
         }
         else if (account.LoanDetails != null)
         {
@@ -287,6 +291,25 @@ public partial class AccountService : IAccountService
         else if (account.BankAccountDetails != null)
         {
             _context.BankAccountDetails.Remove(account.BankAccountDetails);
+        }
+
+        // Investment
+        if (categoryType == AccountType.Investment && dto.InvestmentDetails != null)
+        {
+            if (account.InvestmentDetails == null)
+            {
+                account.InvestmentDetails = new InvestmentDetails { AccountId = account.Id };
+                _context.InvestmentDetails.Add(account.InvestmentDetails);
+            }
+            account.InvestmentDetails.Kind = dto.InvestmentDetails.Kind;
+            if (dto.InvestmentDetails.Symbol != null)
+                account.InvestmentDetails.Symbol = dto.InvestmentDetails.Symbol.Trim().Length == 0 ? null : dto.InvestmentDetails.Symbol.Trim();
+            if (dto.InvestmentDetails.AccountNumber != null)
+                account.InvestmentDetails.AccountNumber = dto.InvestmentDetails.AccountNumber.Trim().Length == 0 ? null : dto.InvestmentDetails.AccountNumber.Trim();
+        }
+        else if (categoryType != AccountType.Investment && account.InvestmentDetails != null)
+        {
+            _context.InvestmentDetails.Remove(account.InvestmentDetails);
         }
 
         // Debit Cards (many cards to one Bank account)
@@ -542,6 +565,34 @@ public partial class AccountService : IAccountService
         return Result.Success(created);
     }
 
+    internal static string? MaskNumber(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        var trimmed = raw.Trim();
+        return trimmed.Length <= 4 ? "••••" : $"••••{trimmed[^4..]}";
+    }
+
+    public async Task<Result<string?>> GetSensitiveAccountNumberAsync(string userId, int accountId)
+    {
+        var account = await _context.Accounts.AsNoTracking()
+            .Include(a => a.AccountCategory)
+            .Include(a => a.LoanDetails)
+            .Include(a => a.InvestmentDetails)
+            .FirstOrDefaultAsync(a => a.Id == accountId && a.UserId == userId && !a.IsDeleted);
+
+        if (account == null)
+            return Result.Failure<string?>(new Error("Account.NotFound", "Account not found."));
+
+        var type = account.AccountCategory?.AccountType;
+        var number = type == AccountType.Loan
+            ? account.LoanDetails?.AccountNumber
+            : type == AccountType.Investment
+                ? account.InvestmentDetails?.AccountNumber
+                : null;
+
+        return Result.Success(number);
+    }
+
     private AccountDto MapToDto(Account a, Domain.Entities.AccountCategory? categoryOverride = null)
     {
         var category = categoryOverride ?? a.AccountCategory;
@@ -585,7 +636,9 @@ public partial class AccountService : IAccountService
                 AutoDeduct = a.LoanDetails.AutoDeduct,
                 InterestType = a.LoanDetails.InterestType,
                 PrepaymentChargePercent = a.LoanDetails.PrepaymentChargePercent,
-                ForeclosureChargePercent = a.LoanDetails.ForeclosureChargePercent
+                ForeclosureChargePercent = a.LoanDetails.ForeclosureChargePercent,
+                MaskedAccountNumber = MaskNumber(a.LoanDetails.AccountNumber),
+                HasAccountNumber = !string.IsNullOrWhiteSpace(a.LoanDetails.AccountNumber)
             },
             BankAccountDetails = a.BankAccountDetails is null ? null : new BankAccountDetailsDto
             {
@@ -594,6 +647,13 @@ public partial class AccountService : IAccountService
                 MinimumBalance = a.BankAccountDetails.MinimumBalance,
                 InterestCreditDay = a.BankAccountDetails.InterestCreditDay,
                 AutoPostInterest = a.BankAccountDetails.AutoPostInterest
+            },
+            InvestmentDetails = a.InvestmentDetails is null ? null : new InvestmentDetailsDto
+            {
+                Kind = a.InvestmentDetails.Kind,
+                Symbol = a.InvestmentDetails.Symbol,
+                MaskedAccountNumber = MaskNumber(a.InvestmentDetails.AccountNumber),
+                HasAccountNumber = !string.IsNullOrWhiteSpace(a.InvestmentDetails.AccountNumber)
             },
             DebitCards = a.DebitCards.Select(c => new DebitCardDto
             {

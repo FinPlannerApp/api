@@ -14,11 +14,13 @@ namespace API.Controllers;
 public class AccountsController : BaseController
 {
     private readonly IAccountService _accountService;
+    private readonly IAuthService _authService;
     private readonly IMediator _mediator;
 
-    public AccountsController(IAccountService accountService, IMediator mediator)
+    public AccountsController(IAccountService accountService, IAuthService authService, IMediator mediator)
     {
         _accountService = accountService;
+        _authService = authService;
         _mediator = mediator;
     }
 
@@ -51,6 +53,9 @@ public class AccountsController : BaseController
     [HttpPost("delete")]
     public async Task<IActionResult> Delete([FromBody] DeleteDto dto)
     {
+        var stepUp = await _authService.ValidateStepUpTokenAsync(UserId, Request.Headers["X-Step-Up-Token"].FirstOrDefault());
+        if (stepUp.IsFailure) return HandleResult(Result.Failure<bool>(stepUp.Error));
+
         var result = await _accountService.DeleteAccountAsync(UserId, dto.Id);
         return HandleResult(result);
     }
@@ -79,6 +84,15 @@ public class AccountsController : BaseController
     [HttpGet("investments-overview")]
     public async Task<IActionResult> GetInvestmentsOverview()
         => HandleResult(await _accountService.GetInvestmentOverviewAsync(UserId));
+
+    [HttpGet("{id}/account-number")]
+    public async Task<IActionResult> GetSensitiveAccountNumber(int id)
+    {
+        Response.Headers["Cache-Control"] = "no-store";
+        var stepUp = await _authService.ValidateStepUpTokenAsync(UserId, Request.Headers["X-Step-Up-Token"].FirstOrDefault());
+        if (stepUp.IsFailure) return HandleResult(Result.Failure<string?>(stepUp.Error));
+        return HandleResult(await _accountService.GetSensitiveAccountNumberAsync(UserId, id));
+    }
 
     [HttpPost("investment-create")]
     public async Task<IActionResult> CreateInvestment([FromBody] CreateInvestmentDto dto)

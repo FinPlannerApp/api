@@ -72,19 +72,25 @@ public partial class AccountService
             var monthly = sipRows.Where(r => r.LinkedInvestmentAccountId == a.Id).Sum(r => MonthlyEquivalent(r.Amount, r.Frequency));
             dto.Holdings.Add(new InvestmentHoldingDto
             {
-                AccountId = a.Id, Name = a.Name,
+                AccountId = a.Id,
+                Name = a.Name,
                 Kind = a.InvestmentDetails?.Kind ?? InvestmentKind.Other,
                 Symbol = a.InvestmentDetails?.Symbol,
-                AccountNumber = a.InvestmentDetails?.AccountNumber,
+                AccountNumber = MaskNumber(a.InvestmentDetails?.AccountNumber),
+                HasAccountNumber = !string.IsNullOrWhiteSpace(a.InvestmentDetails?.AccountNumber),
                 Notes = a.InvestmentDetails?.Notes,
-                NetInvested = net, CurrentValue = cv, ValuedOn = valuedOn,
+                NetInvested = net,
+                CurrentValue = cv,
+                ValuedOn = valuedOn,
                 IsStale = cv.HasValue && valuedOn.HasValue && (today - valuedOn.Value).TotalDays > StaleValuationDays,
                 Gain = gain,
                 GainPercent = cv.HasValue && net > 0 ? Math.Round(gain / net * 100m, 2) : null,
                 XirrPercent = xirr.HasValue ? Math.Round(xirr.Value * 100.0, 2) : null,
                 MonthlySip = Math.Round(monthly, 2),
-                Units = a.InvestmentDetails?.Units, AutoValuation = a.InvestmentDetails?.AutoValuation ?? false,
-                LastPrice = a.InvestmentDetails?.LastPrice, LastPriceDate = a.InvestmentDetails?.LastPriceDate,
+                Units = a.InvestmentDetails?.Units,
+                AutoValuation = a.InvestmentDetails?.AutoValuation ?? false,
+                LastPrice = a.InvestmentDetails?.LastPrice,
+                LastPriceDate = a.InvestmentDetails?.LastPriceDate,
                 LastPriceError = a.InvestmentDetails?.LastPriceError,
                 EpfPassbook = ReadEpfPassbook(a.InvestmentDetails)
             });
@@ -112,9 +118,14 @@ public partial class AccountService
         var live = dto.Holdings.ToDictionary(h => h.AccountId);
         dto.Sips = sipRows.Where(r => live.ContainsKey(r.LinkedInvestmentAccountId!.Value)).Select(r => new SipDto
         {
-            RecurringId = r.Id, Description = r.Description ?? "", Amount = r.Amount, Frequency = r.Frequency,
-            NextDate = r.NextProcessDate, FundingAccountName = r.Account?.Name ?? "",
-            InvestmentAccountId = r.LinkedInvestmentAccountId!.Value, InvestmentName = live[r.LinkedInvestmentAccountId!.Value].Name
+            RecurringId = r.Id,
+            Description = r.Description ?? "",
+            Amount = r.Amount,
+            Frequency = r.Frequency,
+            NextDate = r.NextProcessDate,
+            FundingAccountName = r.Account?.Name ?? "",
+            InvestmentAccountId = r.LinkedInvestmentAccountId!.Value,
+            InvestmentName = live[r.LinkedInvestmentAccountId!.Value].Name
         }).OrderBy(s => s.NextDate).ToList();
         dto.MonthlySipTotal = dto.Holdings.Sum(h => h.MonthlySip);
 
@@ -143,7 +154,8 @@ public partial class AccountService
         if (d == null) { d = new InvestmentDetails { AccountId = account.Id }; _context.InvestmentDetails.Add(d); }
         if (dto.Kind.HasValue) d.Kind = dto.Kind.Value;
         if (dto.Symbol != null) d.Symbol = dto.Symbol.Trim().Length == 0 ? null : dto.Symbol.Trim();
-        if (dto.AccountNumber != null) d.AccountNumber = dto.AccountNumber.Trim().Length == 0 ? null : dto.AccountNumber.Trim();
+        if (dto.AccountNumber != null && !dto.AccountNumber.Trim().StartsWith("••••"))
+            d.AccountNumber = dto.AccountNumber.Trim().Length == 0 ? null : dto.AccountNumber.Trim();
         if (dto.Notes != null) d.Notes = dto.Notes.Trim().Length == 0 ? null : dto.Notes.Trim();
         if (dto.Units.HasValue) d.Units = Math.Round(dto.Units.Value, 4);
         if (dto.AutoValuation.HasValue) d.AutoValuation = dto.AutoValuation.Value;
@@ -204,13 +216,17 @@ public partial class AccountService
 
         var created = await UpsertAccountAsync(userId, new UpsertAccountDto
         {
-            Name = name, Balance = dto.InvestedSoFar, AccountCategoryId = category.Id, Purpose = "Investment"
+            Name = name,
+            Balance = dto.InvestedSoFar,
+            AccountCategoryId = category.Id,
+            Purpose = "Investment"
         });
         if (created.IsFailure) return Result.Failure<int>(created.Error);
 
         var details = new InvestmentDetails
         {
-            AccountId = created.Value.Id, Kind = dto.Kind,
+            AccountId = created.Value.Id,
+            Kind = dto.Kind,
             CurrentValue = dto.CurrentValue.HasValue ? Math.Round(dto.CurrentValue.Value, 2) : null,
             ValuedOn = dto.CurrentValue.HasValue ? DateTime.UtcNow : null,
             Symbol = string.IsNullOrWhiteSpace(dto.Symbol) ? null : dto.Symbol.Trim(),

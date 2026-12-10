@@ -23,4 +23,13 @@ public interface IAuthService
     Task<Result<bool>> RevokeSessionAsync(string userId, string sessionId, string ipAddress);
     /// <summary>Signs out every device except the current one.</summary>
     Task<Result<bool>> RevokeOtherSessionsAsync(string userId, string? currentSessionId, string ipAddress);
+
+    Task<Result<SecurityStatusDto>> GetSecurityStatusAsync(string userId);
+    Task<Result<bool>> SetPasscodeAsync(string userId, SetPasscodeDto dto);
+    Task<Result<bool>> RemovePasscodeAsync(string userId, string currentPassword);
+    Task<Result<TotpSetupDto>> SetupTotpAsync(string userId);
+    Task<Result<bool>> EnableTotpAsync(string userId, string code);
+    Task<Result<bool>> DisableTotpAsync(string userId, string currentPassword);
+    Task<Result<StepUpTokenDto>> VerifyStepUpAsync(string userId, StepUpVerifyDto dto);
+    Task<Result<bool>> ValidateStepUpTokenAsync(string userId, string? stepUpToken);
 }
