@@ -1,4 +1,5 @@
 using Application;
+using Application.Common.Models;
 using Application.Contracts;
 using Application.DTOs;
 using Application.DTOs.Accounts;
