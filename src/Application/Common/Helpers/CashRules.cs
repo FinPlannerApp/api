@@ -1,12 +1,22 @@
 using System.Linq.Expressions;
+using Application.Contracts;
 using Domain.Entities;
 using Domain.Enums;
+using Microsoft.EntityFrameworkCore;
 
 namespace Application.Common.Helpers;
 
 /// <summary>Single definition of which accounts are spendable / emergency / held for others.</summary>
 public static class CashRules
 {
+    public static Task<decimal> GetSpendableBalanceAsync(
+        IApplicationDbContext context, string userId, CancellationToken cancellationToken = default) =>
+        context.Accounts.Where(a => a.UserId == userId).Where(IsSpendable)
+            .SumAsync(a => a.Balance, cancellationToken);
+
+    public static decimal RealAvailableCash(decimal spendableBalance, decimal cardDebt) =>
+        spendableBalance - cardDebt;
+
     /// <summary>Money you can spend: Bank/Cash by default, any non-liability account marked Spendable.</summary>
     public static readonly Expression<Func<Account, bool>> IsSpendable = a =>
         !a.AccountCategory.IsLiability && (

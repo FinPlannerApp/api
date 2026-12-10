@@ -103,15 +103,16 @@ public class MarketPriceService : IMarketPriceService
         using var reader = new StreamReader(await resp.Content.ReadAsStreamAsync(ct));
         var result = new Dictionary<string, (decimal, DateTime)>();
         string? line;
-        // Rows look like: Scheme Code;ISIN;ISIN;Scheme Name;Net Asset Value;Date   (header/category lines are skipped)
+        // Both the legacy and current layouts end in NAV and date.
+        // The current feed inserts Plan and Option after Scheme Name.
         while ((line = await reader.ReadLineAsync(ct)) != null)
         {
             var p = line.Split(';');
-            if (p.Length < 6) continue;
+            if (p.Length is not (6 or 8)) continue;
             var code = p[0].Trim();
             if (code.Length == 0 || !code.All(char.IsDigit) || !wanted.Contains(code)) continue;
-            if (!decimal.TryParse(p[4].Trim(), NumberStyles.Number, CultureInfo.InvariantCulture, out var nav) || nav <= 0) continue;
-            if (!DateTime.TryParseExact(p[5].Trim(), "dd-MMM-yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)) continue;
+            if (!decimal.TryParse(p[^2].Trim(), NumberStyles.Number, CultureInfo.InvariantCulture, out var nav) || nav <= 0) continue;
+            if (!DateTime.TryParseExact(p[^1].Trim(), "dd-MMM-yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)) continue;
             result[code] = (nav, DateTime.SpecifyKind(date.Date.AddHours(12), DateTimeKind.Utc));
         }
         return result;

@@ -109,7 +109,7 @@ public class BlogService
         };
         var byId = page.Items.ToDictionary(c => c.Id, ToDto);
         var parentIds = byId.Keys.ToList();
-        for (var depth = 0; depth < 6 && parentIds.Count > 0; depth++)
+        while (parentIds.Count > 0)
         {
             var children = await _context.BlogPostComments.AsNoTracking()
                 .Where(c => c.BlogPostId == post.Id && c.ParentCommentId != null && parentIds.Contains(c.ParentCommentId.Value))

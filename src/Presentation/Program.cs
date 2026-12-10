@@ -104,7 +104,8 @@ app.MapGet("/health/db", async (ApplicationDbContext db) =>
     return await db.Database.CanConnectAsync()
         ? Results.Ok("db-ok")
         : Results.Problem("db-fail", statusCode: 503);
-}).RequireRateLimiting("api");
+}).RequireAuthorization(policy => policy.RequireRole("Admin"))
+  .RequireRateLimiting("api");
 
 // 4. Swagger
 if (app.Environment.IsDevelopment())

@@ -169,10 +169,7 @@ public class GetFinancialHealthQueryHandler : IRequestHandler<GetFinancialHealth
             .Where(a => a.UserId == request.UserId)
             .Where(CashRules.CountsForEmergencyCover)
             .SumAsync(a => a.Balance, cancellationToken);
-        var spendableBalance = await _context.Accounts
-            .Where(a => a.UserId == request.UserId)
-            .Where(CashRules.IsSpendable)
-            .SumAsync(a => a.Balance, cancellationToken);
+        var spendableBalance = await CashRules.GetSpendableBalanceAsync(_context, request.UserId, cancellationToken);
 
         // Average of the last 3 FULLY COMPLETED months' expenses — the
         // current, still-in-progress month is deliberately excluded
@@ -247,8 +244,7 @@ public class GetFinancialHealthQueryHandler : IRequestHandler<GetFinancialHealth
 
         // ── 7. Real Available Cash (5 pts) — NEW ────────────────────────────
         var allCardExposure = await CreditCardExposure.ComputeAsync(_context, creditCardAccounts, cancellationToken);
-        var creditCardDebtSum = -allCardExposure.Sum(c => c.Owed);
-        var realAvailableCash = spendableBalance + creditCardDebtSum; // debt is negative
+        var realAvailableCash = CashRules.RealAvailableCash(spendableBalance, allCardExposure.Sum(c => c.Owed));
 
         int cashScore = realAvailableCash >= 0 ? 5 : 0;
         components.Add(new FinancialHealthComponentDto

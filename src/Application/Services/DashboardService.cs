@@ -80,10 +80,7 @@ public class DashboardService : IDashboardService
         var netWorthResult = await NetWorthCalculator.CalculateAsync(_context, userId);
         var netWorth = netWorthResult.NetWorth;
 
-        var liquidAssets = await _context.Accounts
-            .Where(a => a.UserId == userId)
-            .Where(CashRules.IsSpendable)
-            .SumAsync(a => a.Balance);
+        var liquidAssets = await CashRules.GetSpendableBalanceAsync(_context, userId);
 
         var creditCardAccounts = await _context.Accounts
             .Include(a => a.AccountCategory)
@@ -93,9 +90,10 @@ public class DashboardService : IDashboardService
 
         // Owed per card = max(tracked balance debt, unpaid recorded bill) — see CreditCardExposure.
         var cardExposure = await CreditCardExposure.ComputeAsync(_context, creditCardAccounts);
-        var creditCardDebt = -cardExposure.Sum(c => c.Owed); // negative, like a balance
+        var cardDebt = cardExposure.Sum(c => c.Owed);
+        var creditCardDebt = -cardDebt; // negative, like a balance
         netWorth -= cardExposure.Sum(c => c.Untracked);       // recorded-but-untracked bills are real liabilities
-        var realAvailableCash = liquidAssets + creditCardDebt;
+        var realAvailableCash = CashRules.RealAvailableCash(liquidAssets, cardDebt);
 
         decimal reservedForPayment = 0;
         foreach (var card in creditCardAccounts)
