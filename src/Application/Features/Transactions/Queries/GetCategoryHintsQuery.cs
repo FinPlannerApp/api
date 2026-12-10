@@ -61,6 +61,41 @@ public class GetCategoryHintsQueryHandler : IRequestHandler<GetCategoryHintsQuer
             .Select(t => new { t.Description, t.Type, t.TransactionCategoryId, t.MerchantId })
             .ToListAsync(ct);
 
+        var childrenByParent = (await _context.TransactionCategories.AsNoTracking()
+            .Where(c => c.UserId == userId && !c.IsDeleted && !c.IsTransferCategory && c.ParentCategoryId != null)
+            .Select(c => new { c.Id, c.Name, ParentId = c.ParentCategoryId!.Value })
+            .ToListAsync(ct))
+            .GroupBy(c => c.ParentId)
+            .ToDictionary(g => g.Key, g => g.Select(x => (x.Id, Name: x.Name.Trim().ToLowerInvariant())).ToList());
+
+        int? ResolveCategory(int? catId, string descLower)
+        {
+            if (!catId.HasValue || !childrenByParent.TryGetValue(catId.Value, out var kids))
+                return catId;
+
+            var words = descLower.Split(new[] { ' ', '-', '_', '/', '.', ',', '(', ')' }, StringSplitOptions.RemoveEmptyEntries)
+                .ToHashSet(StringComparer.Ordinal);
+            int? bestChild = null;
+            var bestScore = 0;
+
+            foreach (var (id, name) in kids)
+            {
+                if (name.Length < 2) continue;
+                var score = 0;
+                if (descLower == name) score = 1000 + name.Length;
+                else if (words.Contains(name)) score = 600 + name.Length;
+                else if (name.Length >= 3 && descLower.Contains(name, StringComparison.Ordinal)) score = 300 + name.Length;
+
+                if (score > bestScore)
+                {
+                    bestScore = score;
+                    bestChild = id;
+                }
+            }
+
+            return bestChild ?? catId;
+        }
+
         var history = recent
             .GroupBy(t => new { Desc = t.Description.Trim().ToLowerInvariant(), t.Type })
             .Select(g =>
@@ -70,6 +105,7 @@ public class GetCategoryHintsQueryHandler : IRequestHandler<GetCategoryHintsQuer
                     .OrderByDescending(cg => cg.Count())
                     .Select(cg => (int?)cg.Key)
                     .FirstOrDefault();
+                var resolvedCat = ResolveCategory(topCat, g.Key.Desc);
                 var topMerch = g.Where(x => x.MerchantId.HasValue)
                     .GroupBy(x => x.MerchantId!.Value)
                     .OrderByDescending(mg => mg.Count())
@@ -79,7 +115,7 @@ public class GetCategoryHintsQueryHandler : IRequestHandler<GetCategoryHintsQuer
                 {
                     Description = g.Key.Desc,
                     Type = g.Key.Type,
-                    TransactionCategoryId = topCat,
+                    TransactionCategoryId = resolvedCat,
                     MerchantId = topMerch,
                     Count = g.Count()
                 };
