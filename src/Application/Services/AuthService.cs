@@ -478,6 +478,23 @@ public class AuthService : IAuthService
         });
     }
 
+    // Called only after the external authentication handler validates its ticket.
+    public async Task<string?> CreateExternalSessionAsync(string userId, string ipAddress, string userAgent, DateTimeOffset expires)
+    {
+        var user = await _userManager.Users.Include(u => u.RefreshTokens).SingleOrDefaultAsync(u => u.Id == userId);
+        if (user is null) return null;
+
+        PruneTokens(user);
+        var sessionId = Guid.NewGuid().ToString();
+        var now = DateTime.UtcNow;
+        var (record, _) = GenerateRefreshToken(ipAddress, sessionId, now, sessionId, Truncate(userAgent, MaxUserAgentLength));
+        record.ExpiresUtc = expires.UtcDateTime;
+        // Reuse session revocation and SignalR tracking. No refresh credential is issued for this cookie session.
+        user.RefreshTokens.Add(record);
+        var update = await _userManager.UpdateAsync(user);
+        return update.Succeeded ? sessionId : null;
+    }
+
     public async Task<Result<LoginResponseDto>> RefreshTokenAsync(string token, string ipAddress, string deviceId)
     {
         var (hashedToken, legacyToken) = TokenLookup(token);
@@ -664,7 +681,9 @@ public class AuthService : IAuthService
             return Result.Failure<bool>(new Error("Session.NotFound", "That device is no longer signed in."));
 
         RevokeSessionTokens(user, sessionId, ipAddress);
-        await UpdateUserWithConcurrencyRetryAsync(user);
+        var update = await UpdateUserWithConcurrencyRetryAsync(user);
+        if (!update.Succeeded)
+            return Result.Failure<bool>(new Error("Auth.UpdateFailed", "Could not revoke the session. Try again."));
         _logger.LogInformation("Session {SessionId} signed out by user {UserId}", sessionId, userId);
         return Result.Success(true);
     }

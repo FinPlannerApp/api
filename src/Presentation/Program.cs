@@ -33,6 +33,7 @@ builder.Host.UseSerilog((ctx, lc) =>
 // --- Dependency Injection Setup ---
 // This handles all service registrations (Application, Infrastructure, API)
 builder.Services.AddPresentationLayerServices(builder.Configuration);
+var lifeOs = LifeOsLocal.Configure(builder);
 
 // Add Memory Cache for Custom Rate Limiting
 builder.Services.AddMemoryCache();
@@ -80,7 +81,14 @@ app.UseSerilogRequestLogging();
 
 // --- Middleware Pipeline ---
 // 1. Forwarded Headers (Must be first to identify client IP)
-app.UseForwardedHeaders();
+if (lifeOs is null)
+    app.UseForwardedHeaders();
+else
+{
+    app.UseWebSockets();
+    lifeOs.UseRoutes(app);
+    app.UseRouting();
+}
 
 // 2. Global Exception Handler
 app.UseMiddleware<ExceptionHandlingMiddleware>();
@@ -197,6 +205,7 @@ using (var scope = app.Services.CreateScope())
             {
                 demoUser = new Domain.Entities.ApplicationUser
                 {
+                    Id = lifeOs?.LocalUserId ?? Guid.NewGuid().ToString(),
                     Name = "Demo Planner User",
                     UserName = "demouser",
                     Email = "demo@planner.local",
@@ -221,7 +230,8 @@ using (var scope = app.Services.CreateScope())
         logger.LogError(ex, "An error occurred while seeding the database.");
     }
 }
-app.UseCors("AllowSpecificOrigins");
+if (lifeOs is null)
+    app.UseCors("AllowSpecificOrigins");
 
 app.UseResponseCaching();
 
@@ -271,6 +281,7 @@ app.UseMiddleware<SessionValidationMiddleware>();
 app.UseMiddleware<UpdateLastSeenMiddleware>();
 
 app.MapControllers();
-app.MapHub<API.Hubs.SplitHub>("/hubs/split");
+app.MapHub<API.Hubs.SplitHub>("/hubs/split", options => options.CloseOnAuthenticationExpiration = lifeOs is not null);
+lifeOs?.MapRoutes(app);
 
 app.Run();
