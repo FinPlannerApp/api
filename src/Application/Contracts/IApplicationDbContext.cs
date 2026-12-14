@@ -77,6 +77,7 @@ public interface IApplicationDbContext
     DbSet<BlogPostComment> BlogPostComments { get; }
     DbSet<ReleaseNote> ReleaseNotes { get; }
     DbSet<ReleaseNoteItem> ReleaseNoteItems { get; }
+    DbSet<OutboxMessage> OutboxMessages { get; }
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }

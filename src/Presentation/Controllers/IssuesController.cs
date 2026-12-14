@@ -388,12 +388,33 @@ public class IssuesController : ControllerBase
             ChangedAt = DateTime.UtcNow
         };
         _context.IssueStatusHistories.Add(initialHistory);
+        if (issue.Type == IssueType.Bug)
+        {
+            _context.OutboxMessages.Add(new OutboxMessage
+            {
+                EventType = "lifeos.feedback.bug",
+                PayloadJson = System.Text.Json.JsonSerializer.Serialize(new
+                {
+                    title = issue.Title,
+                    description = string.IsNullOrWhiteSpace(issue.Description) ? issue.Title : issue.Description,
+                    category = "Bug",
+                    authorName = User?.Identity?.Name ?? "Finplanner User"
+                })
+            });
+        }
         await _context.SaveChangesAsync();
 
         // Trigger karma recalculation so the user appears on the leaderboard
         if (userId != null)
         {
             await _gamificationService.RecalculateKarma(userId);
+        }
+
+        if (issue.Type == IssueType.Bug)
+        {
+            HttpContext?.RequestServices
+                .GetService<API.Extensions.ILifeOsFeedbackForwarder>()
+                ?.NotifyPending();
         }
 
         return Ok(issue.Id);

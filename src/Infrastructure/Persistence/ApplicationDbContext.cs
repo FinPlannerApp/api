@@ -119,6 +119,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>, IApplica
     public DbSet<BlogPostComment> BlogPostComments => Set<BlogPostComment>();
     public DbSet<ReleaseNote> ReleaseNotes => Set<ReleaseNote>();
     public DbSet<ReleaseNoteItem> ReleaseNoteItems => Set<ReleaseNoteItem>();
+    public DbSet<OutboxMessage> OutboxMessages => Set<OutboxMessage>();
 
     public ApplicationDbContext(DbContextOptions<ApplicationDbContext> options, IHttpContextAccessor httpContextAccessor) : base(options)
     {
@@ -305,6 +306,15 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>, IApplica
 
         // Optimistic concurrency control on Account balance operations using PostgreSQL xmin column
         builder.Entity<Account>().Property<uint>("xmin").IsRowVersion();
+
+        builder.Entity<OutboxMessage>(e =>
+        {
+            e.ToTable("OutboxMessages");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.EventType).HasMaxLength(100).IsRequired();
+            e.Property(x => x.PayloadJson).IsRequired();
+            e.HasIndex(x => x.NextAttemptAt).HasFilter("\"ProcessedAt\" IS NULL");
+        });
 
         // --- IDENTITY SCHEMA ---
         builder.Entity<ApplicationUser>(e => {

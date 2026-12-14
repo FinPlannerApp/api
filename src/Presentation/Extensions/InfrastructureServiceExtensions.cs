@@ -174,7 +174,7 @@ public static class InfrastructureServiceExtensions
         // for the migration-safety details (existing users aren't locked out).
         services.AddSingleton<IPasswordHasher<ApplicationUser>, Argon2PasswordHasher<ApplicationUser>>();
 
-        // 4. Register JWT Authentication
+        // 4. Register JWT Authentication (and optional LifeOS OIDC SSO)
         services.AddAuthentication(options =>
         {
             options.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;

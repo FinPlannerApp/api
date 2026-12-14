@@ -34,6 +34,8 @@ builder.Host.UseSerilog((ctx, lc) =>
 // This handles all service registrations (Application, Infrastructure, API)
 builder.Services.AddPresentationLayerServices(builder.Configuration);
 var lifeOs = LifeOsLocal.Configure(builder);
+if (lifeOs is null)
+    builder.Services.AddLifeOsSso(builder.Configuration);
 
 // Add Memory Cache for Custom Rate Limiting
 builder.Services.AddMemoryCache();
@@ -282,6 +284,9 @@ app.UseMiddleware<UpdateLastSeenMiddleware>();
 
 app.MapControllers();
 app.MapHub<API.Hubs.SplitHub>("/hubs/split", options => options.CloseOnAuthenticationExpiration = lifeOs is not null);
-lifeOs?.MapRoutes(app);
+if (lifeOs is not null)
+    lifeOs.MapRoutes(app);
+else
+    app.MapLifeOsSsoEndpoints();
 
 app.Run();

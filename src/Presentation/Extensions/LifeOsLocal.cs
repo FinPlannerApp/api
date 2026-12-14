@@ -35,20 +35,17 @@ internal sealed class LifeOsLocal
     public required string LocalUserId { get; init; }
     public required string ClientSecret { get; init; }
     public bool Combined { get; init; }
+    public string? PortalUrl { get; init; }
     public required string PortalAssets { get; init; }
     public required string FinanceAssets { get; init; }
 
     public static LifeOsLocal? Configure(WebApplicationBuilder builder)
     {
-        if (!builder.Configuration.GetValue<bool>("LifeOS:Enabled"))
+        if (!builder.Configuration.GetValue<bool>("LifeOS:CombinedMode"))
             return null;
 
         if (!builder.Environment.IsDevelopment())
             throw new InvalidOperationException("The local LifeOS integration can only run in Development.");
-
-        var database = new Npgsql.NpgsqlConnectionStringBuilder(builder.Configuration.GetConnectionString("DefaultConnection"));
-        if (database.Host != "127.0.0.1" || database.Database != "lifeos_finance")
-            throw new InvalidOperationException("LifeOS local mode requires the isolated lifeos_finance database on 127.0.0.1.");
 
         var settings = builder.Configuration.GetSection("LifeOS").Get<LifeOsLocal>()
             ?? throw new InvalidOperationException("Configure LifeOS settings.");
@@ -117,7 +114,7 @@ internal sealed class LifeOsLocal
         var services = context.HttpContext.RequestServices;
         var users = services.GetRequiredService<UserManager<ApplicationUser>>();
         var subject = context.Principal?.FindFirstValue("sub");
-        var isDemo = subject == "lifeos-local-demo";
+        var isDemo = subject is "lifeos-demo" or "lifeos-local-demo";
         var user = isDemo
             ? await users.FindByIdAsync(LocalUserId)
             : await ResolveLocalAccountAsync(services, users, context.Principal, subject);
@@ -304,7 +301,10 @@ internal sealed class LifeOsLocal
                     return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
             }
             await context.SignOutAsync(CookieScheme);
-            return Results.NoContent();
+            var hubOrigin = !string.IsNullOrWhiteSpace(PortalUrl)
+                ? PortalUrl.TrimEnd('/')
+                : (Combined ? "http://127.0.0.1:5152" : "http://127.0.0.1:5151");
+            return Results.Ok(new { redirectUrl = $"{hubOrigin}/apps" });
         });
         app.MapFallback(async context =>
         {
